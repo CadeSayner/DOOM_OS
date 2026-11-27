@@ -5,7 +5,6 @@ const Context = @import("../context.zig");
 const Idt = @import("../arch/x86/idt.zig");
 const WaitList = @import("../sched/waiter.zig").TimedWaitList;
 
-
 const target_frequency = 1000;
 const pit_base_frequency_hz = 1193182;
 const divisor = pit_base_frequency_hz / target_frequency;

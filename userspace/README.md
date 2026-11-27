@@ -6,6 +6,17 @@ executables, `kernel.bin`, and the generated `init_rd.tar` in `zig-out/bin/`;
 the library is `zig-out/lib/libdoomc.a`. The initrd contains all the programs
 and the existing `doom1.wad`. The original boot tar is not modified.
 
+The build also produces `doom-left.elf` and `doom-right.elf`. When launched
+concurrently, they draw independent Doom instances on the left and right halves
+of the existing 1280x720 framebuffer layout. Both instances receive keyboard
+input. These executables do not launch each other; arrange for both to be
+started using your existing process-launch mechanism.
+
+The build also produces `doom-grid-1.elf` through `doom-grid-21.elf`, arranged
+in a 7-by-3 grid on the same framebuffer. Launch all 21 to fill the grid; they
+do not launch each other. The count was tested with QEMU's default RAM and is
+not a guarantee for other hardware or longer workloads.
+
 Run Doom with `zig build run`. To start another executable from the same
 initrd, use for example:
 

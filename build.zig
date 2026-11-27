@@ -198,16 +198,44 @@ pub fn build(b: *std.Build) void {
         "r_draw.c",   "r_main.c",     "r_plane.c",     "r_segs.c",           "r_sky.c",    "r_things.c", "sha1.c",
         "sounds.c",   "statdump.c",   "st_lib.c",      "st_stuff.c",         "s_sound.c",  "tables.c",   "v_video.c",
         "wi_stuff.c", "w_checksum.c", "w_file.c",      "w_main.c",           "w_wad.c",    "z_zone.c",   "w_file_stdc.c",
-        "i_input.c",  "i_video.c",    "doomgeneric.c", "doomgeneric_c-os.c",
+        "i_input.c",  "i_video.c",    "doomgeneric.c",
     };
-    const doom = addUserProgram(b, "doom", user_target, user_optimize, crt0, libc, null);
-    doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
-    doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
     const libc_tests = addUserProgram(b, "libc-tests", user_target, user_optimize, crt0, libc, null);
     libc_tests.root_module.addCSourceFile(.{ .file = b.path("userspace/libc/tests.c"), .flags = user_c_flags });
 
     var programs: std.ArrayList(UserProgram) = .empty;
-    programs.append(b.allocator, .{ .exe = doom, .filename = "doom.elf" }) catch @panic("OOM");
+    const doom_variants = [_]struct { name: []const u8, platform: []const u8 }{
+        .{ .name = "doom", .platform = "userspace/doom/doomgeneric_c-os.c" },
+        .{ .name = "doom-left", .platform = "userspace/doom/doomgeneric_c-os-left.c" },
+        .{ .name = "doom-right", .platform = "userspace/doom/doomgeneric_c-os-right.c" },
+    };
+    for (doom_variants) |variant| {
+        const doom = addUserProgram(b, variant.name, user_target, user_optimize, crt0, libc, null);
+        doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
+        doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
+        doom.root_module.addCSourceFile(.{ .file = b.path(variant.platform), .flags = user_c_flags });
+        programs.append(b.allocator, .{ .exe = doom, .filename = b.fmt("{s}.elf", .{variant.name}) }) catch @panic("OOM");
+    }
+    const grid_columns = 7;
+    const grid_rows = 3;
+    for (0..grid_columns * grid_rows) |i| {
+        const name = b.fmt("doom-grid-{d}", .{i + 1});
+        const doom = addUserProgram(b, name, user_target, user_optimize, crt0, libc, null);
+        const column = i % grid_columns;
+        const row = i / grid_columns;
+        const x = column * 1280 / grid_columns;
+        const y = row * 720 / grid_rows;
+        const width = (column + 1) * 1280 / grid_columns - x;
+        const height = (row + 1) * 720 / grid_rows - y;
+        doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
+        doom.root_module.addCMacro("DOOM_VIEW_X", b.fmt("{d}", .{x}));
+        doom.root_module.addCMacro("DOOM_VIEW_Y", b.fmt("{d}", .{y}));
+        doom.root_module.addCMacro("DOOM_VIEW_WIDTH", b.fmt("{d}", .{width}));
+        doom.root_module.addCMacro("DOOM_VIEW_HEIGHT", b.fmt("{d}", .{height}));
+        doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
+        doom.root_module.addCSourceFile(.{ .file = b.path("userspace/doom/doomgeneric_c-os.c"), .flags = user_c_flags });
+        programs.append(b.allocator, .{ .exe = doom, .filename = b.fmt("{s}.elf", .{name}) }) catch @panic("OOM");
+    }
     programs.append(b.allocator, .{ .exe = libc_tests, .filename = "libc-tests.elf" }) catch @panic("OOM");
     const sources = b.run(&.{ "find", "userspace", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "(", "-name", "main.zig", "-o", "-name", "main.c", ")" });
     var lines = std.mem.splitScalar(u8, sources, '\n');

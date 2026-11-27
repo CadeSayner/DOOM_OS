@@ -163,7 +163,7 @@ pub const Process = struct {
             .waiter_ref_count = 0,
             .allocator = allocator,
         };
-
+        next_pid += 1;
         return process;
     }
 

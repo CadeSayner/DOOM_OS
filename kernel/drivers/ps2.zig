@@ -123,7 +123,6 @@ pub fn subscribe(listener: Listener) !void {
     listener_count += 1;
 }
 
-
 pub fn emit(event: KeyEvent) void {
     for (listeners[0..listener_count]) |maybe_cd| {
         if (maybe_cd) |cd| {

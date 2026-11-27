@@ -15,6 +15,19 @@ extern uint32_t sys_get_proc_uptime();
 static uint32_t *os_framebuffer = NULL;
 static int input_fd = -1;
 
+#ifndef DOOM_VIEW_X
+#define DOOM_VIEW_X 0
+#endif
+#ifndef DOOM_VIEW_WIDTH
+#define DOOM_VIEW_WIDTH 1280
+#endif
+#ifndef DOOM_VIEW_Y
+#define DOOM_VIEW_Y 0
+#endif
+#ifndef DOOM_VIEW_HEIGHT
+#define DOOM_VIEW_HEIGHT 720
+#endif
+
 static void input_error(const char *operation, int error)
 {
     fprintf(stderr, "Doom input %s failed: %d\n", operation, error);
@@ -32,17 +45,16 @@ void DG_Init()
 void DG_DrawFrame()
 {
     const int fb_width = 1280;
-    const int fb_height = 720;
 
-    for (int y = 0; y < fb_height; y++)
+    for (int y = 0; y < DOOM_VIEW_HEIGHT; y++)
     {
-        int src_y = y * DOOMGENERIC_RESY / fb_height;
+        int src_y = y * DOOMGENERIC_RESY / DOOM_VIEW_HEIGHT;
 
-        for (int x = 0; x < fb_width; x++)
+        for (int x = 0; x < DOOM_VIEW_WIDTH; x++)
         {
-            int src_x = x * DOOMGENERIC_RESX / fb_width;
+            int src_x = x * DOOMGENERIC_RESX / DOOM_VIEW_WIDTH;
 
-            os_framebuffer[y * fb_width + x] =
+            os_framebuffer[(DOOM_VIEW_Y + y) * fb_width + DOOM_VIEW_X + x] =
                 DG_ScreenBuffer[src_y * DOOMGENERIC_RESX + src_x];
         }
     }

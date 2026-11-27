@@ -32,7 +32,7 @@ pub const FrameAllocator = struct {
         var run: u32 = 0;
         var start: usize = 0;
 
-        for (Self.mmap, 0..) |allocated, i| {
+        for (&Self.mmap, 0..) |allocated, i| {
             if (allocated) {
                 run = 0;
                 start = i + 1;
