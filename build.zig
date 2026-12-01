@@ -26,7 +26,7 @@ pub fn build(b: *std.Build) void {
         .cpu_features_add = enabled,
     });
 
-    const exe = @import("kernel_build.zig").build(b, target, optimize, program);
+    const exe = @import("build_support/kernel_build.zig").build(b, target, optimize, program);
 
     const user_target = b.resolveTargetQuery(.{
         .cpu_arch = .x86,
@@ -34,7 +34,7 @@ pub fn build(b: *std.Build) void {
         .abi = .none,
         .cpu_features_sub = disabled,
     });
-    const initrd = @import("userspace_build.zig").build(b, user_target);
+    const initrd = @import("build_support/userspace_build.zig").build(b, user_target);
 
     // ── run / debug / clean ────────────────────────────────────────────
     const build_root = b.build_root.path orelse ".";
