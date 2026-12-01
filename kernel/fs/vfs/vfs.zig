@@ -6,6 +6,7 @@ const Ps2 = @import("../../drivers/ps2.zig");
 const CharacterDevice = @import("character_device.zig");
 const Ps2CharacterDevice = CharacterDevice.CharacterDevice(Ps2.KeyEvent);
 const Ps2CharacterDeviceFile = CharacterDevice.CharacterDeviceFile(Ps2.KeyEvent);
+const Socket = @import("../../ipc/socket/socket.zig").Socket;
 
 pub const Inode = struct {
     inode_number: usize,
@@ -57,13 +58,20 @@ pub const Dentry = struct {
 pub const File = struct {
     implementation: Implementation,
 
-    pub const Implementation = union(enum) { tty: void, tar: TarFile, ps2_char_file: Ps2CharacterDeviceFile };
+    pub const Implementation = union(enum) 
+    { 
+        tty: void, 
+        tar: TarFile, 
+        ps2_char_file: Ps2CharacterDeviceFile,
+        socket: *Socket,
+    };
 
     pub fn read(self: *File, buffer: []u8) !usize {
         return switch (self.implementation) {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.read(buffer),
             .ps2_char_file => |*char| char.read(@ptrCast(buffer)),
+            .socket => |socket| socket.read(buffer),
         };
     }
 
@@ -72,6 +80,7 @@ pub const File = struct {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.write(buffer),
             .ps2_char_file => error.NotImplemented,
+            .socket => |socket| socket.write(buffer),
         };
     }
 
@@ -85,6 +94,7 @@ pub const File = struct {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.seek(offset, whence),
             .ps2_char_file => error.NotImplemented,
+            .socket => error.NotImplemented,
         };
     }
 
@@ -98,6 +108,9 @@ pub const File = struct {
             .tar => |*tar| {
                 tar.close(allocator);
             },
+            .socket => |socket| {
+                socket.close(allocator);
+            }
             
         };
         allocator.destroy(self);

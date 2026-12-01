@@ -62,8 +62,12 @@ pub const WaitQueue = struct {
     waiters: Queue(max_waiters, Waiter) = .{},
     pub fn addWaiter(self: *WaitQueue, process: *Process) !void {
         const flags = irq_save();
-        try self.waiters.enqueue(Waiter.init(process, null));
-        irq_restore(flags);
+        defer irq_restore(flags);
+        const waiter = Waiter.init(process, null);
+        self.waiters.enqueue(waiter) catch |err| {
+            process.removeWaiterRef();
+            return err;
+        };
     }
 
     pub fn wakeAll(self: *WaitQueue) void {
@@ -75,5 +79,17 @@ pub const WaitQueue = struct {
     pub fn wakeOne(self: *WaitQueue) void {
         var waiter = self.waiters.dequeue() orelse return;
         waiter.wake();
+    }
+
+    pub fn wait(self: *WaitQueue) !void {
+        const flags = irq_save();
+        defer irq_restore(flags);
+        const proc = Context.ctx.scheduler.executing_process orelse return error.ProcessNotFound;
+        proc.status = .Waiting;
+        self.addWaiter(proc) catch |err| {
+            proc.status = .Running;
+            return err;
+        };
+        Context.ctx.scheduler.schedule();
     }
 };

@@ -8,6 +8,7 @@
 
 uint32_t sys_get_proc_uptime();
 void sleep(uint32_t ms);
+int sys_sleep(uint32_t ms);
 int execve(const char *path, char *const argv[], char *const envp[]);
 
 #endif //C_OS_SYS_PROC_H

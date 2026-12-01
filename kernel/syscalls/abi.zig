@@ -1,8 +1,3 @@
-//! Syscall ABI shared with the userland libc (identical to C-OS).
-//!
-//! Convention: `int 0x80`, number in eax, arguments in ebx/ecx/edx, result in eax.
-//! Errors are returned as negative errno values.
-
 pub const read = 0;
 pub const write = 1;
 pub const open = 2;
@@ -15,6 +10,13 @@ pub const exit = 40;
 pub const map_fb = 42;
 pub const brk = 45;
 
+// socket syscalls 
+pub const socket = 50;
+pub const bind = 51;
+pub const listen = 52;
+pub const accept = 53;
+pub const connect = 54;
+
 pub const ESRCH: i32 = 3;
 pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
@@ -24,7 +26,17 @@ pub const EISDIR: i32 = 21;
 pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;
 pub const ESPIPE: i32 = 29;
+pub const EPIPE: i32 = 32;
 pub const ENOSYS: i32 = 38;
+pub const ENOTSOCK: i32 = 88;
+pub const EADDRINUSE: i32 = 98;
+pub const EADDRNOTAVAIL: i32 = 99;
+pub const ENETDOWN: i32 = 100;
+pub const ENETUNREACH: i32 = 101;
+pub const ECONNABORTED: i32 = 103;
+pub const ECONNRESET: i32 = 104;
+pub const ENOTCONN: i32 = 107;
+pub const ECONNREFUSED: i32 = 111;
 
 pub const std_in_file_no = 0;
 pub const std_out_file_no = 1;
@@ -40,6 +52,23 @@ pub fn errnoOf(err: anyerror) i32 {
         error.Unsupported => ESPIPE,
         error.ReadOnlyFilesystem => EBADF,
         error.OutOfMemory => ENOMEM,
+
+        // Connection / peer disconnect / state errors
+        error.ConnectionClosed, error.BrokenPipe => EPIPE,
+        error.ConnectionReset => ECONNRESET,
+        error.ConnectionAborted => ECONNABORTED,
+        error.NotConnected, error.InvalidSocketState => ENOTCONN,
+        error.ConnectionRefused => ECONNREFUSED,
+        error.NotListening => EINVAL,
+        error.BadFileDescriptot => EBADF,
+        error.BadBufferAddress => EFAULT,
+        error.NotASocket => ENOTSOCK,
+        error.AddressInUse => EADDRINUSE,
+        error.ProcessNotFound => EINVAL,
+        error.AddressNotAvailable => EADDRNOTAVAIL,
+        error.NetworkDown => ENETDOWN,
+        error.NetworkUnreachable => ENETUNREACH,
+
         else => EINVAL,
     };
 }

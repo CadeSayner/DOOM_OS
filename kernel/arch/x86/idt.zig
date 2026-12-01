@@ -107,6 +107,7 @@ const Syscall = struct {
     const mem = @import("../../syscalls/mem.zig");
     const gfx = @import("../../syscalls/gfx.zig");
     const proc = @import("../../syscalls/proc.zig");
+    const ipc = @import("../../syscalls/ipc.zig");
 };
 
 const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
@@ -123,6 +124,11 @@ const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
     table[Syscall.abi.exit] = &Syscall.proc.exit;
     table[Syscall.abi.map_fb] = &Syscall.gfx.mapFramebuffer;
     table[Syscall.abi.brk] = &Syscall.mem.brk;
+    table[Syscall.abi.socket] = &Syscall.ipc.socket;
+    table[Syscall.abi.accept] = &Syscall.ipc.accept;
+    table[Syscall.abi.bind] = &Syscall.ipc.bind;
+    table[Syscall.abi.listen] = &Syscall.ipc.listen;
+    table[Syscall.abi.connect] = &Syscall.ipc.connect;
 
     break :blk table;
 };

@@ -29,7 +29,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         client.root_module.addIncludePath(b.path("userspace/wm_client/include"));
         b.installArtifact(client);
     }
-    for ([_][]const u8{ "userspace/wm_proto/include", "userspace/wm_client/include" }) |include_dir| {
+    for ([_][]const u8{ "userspace/libc/include", "userspace/wm_proto/include", "userspace/wm_client/include" }) |include_dir| {
         const headers = b.addInstallDirectory(.{
             .source_dir = b.path(include_dir),
             .install_dir = .header,

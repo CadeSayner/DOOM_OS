@@ -9,6 +9,8 @@
 
 int open(const char *pathname, int flags, ...);
 ssize_t read(int fd, void *buf, size_t count);
+/* Repeats read until count bytes, EOF, or an error; see userspace/README.md. */
+ssize_t read_full(int fd, void *buf, size_t count);
 ssize_t write(int fd, const void *buf, size_t count);
 int close(int fd);
 off_t lseek(int fd, off_t offset, int whence);

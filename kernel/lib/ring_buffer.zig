@@ -1,0 +1,99 @@
+const WaitQueue = @import("../sched/waiter.zig").WaitQueue;
+extern fn irq_save() u32;
+extern fn irq_restore(flags: u32) void;
+
+pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
+    return struct {
+        const Self = @This();
+
+        buf: [capacity]T = undefined,
+        read_idx: usize = 0,
+        write_idx: usize = 0,
+        len: usize = 0,
+
+        pub fn isEmpty(self: *const Self) bool {
+            return self.len == 0;
+        }
+
+        pub fn isFull(self: *const Self) bool {
+            return self.len == capacity;
+        }
+
+        pub fn push(self: *Self, item: T) bool {
+            if (self.isFull()) return false;
+            self.buf[self.write_idx] = item;
+            self.write_idx = (self.write_idx + 1) % capacity;
+            self.len += 1;
+            return true;
+        }
+
+        pub fn pop(self: *Self) !T {
+            if (self.isEmpty()) return error.EmptyRingBuffer;
+            const item = self.buf[self.read_idx];
+            self.read_idx = (self.read_idx + 1) % capacity;
+            self.len -= 1;
+            return item;
+        }
+    };
+}
+
+pub fn WaitableRingBuffer(comptime T: type, comptime capacity: usize) type {
+    return struct {
+        const Self = @This();
+
+        ring_buffer: RingBuffer(T, capacity) = .{},
+        read_queue: WaitQueue = .{},
+        write_queue: WaitQueue = .{},
+        reader_closed: bool = false,
+        writer_closed: bool = false,
+
+        pub fn pop(self: *Self) !?T {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            while (true) {
+                if (self.ring_buffer.pop()) |item| {
+                    self.write_queue.wakeAll();
+                    return item;
+                } else |_| {
+                    if (self.writer_closed) return null;
+                    try self.read_queue.wait();
+                }
+            }
+        }
+
+        pub fn push(self: *Self, item: T) !void {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            while (true) {
+                if (self.reader_closed) return error.BrokenPipe;
+                if (self.ring_buffer.push(item)) {
+                    self.read_queue.wakeAll();
+                    return;
+                }
+                try self.write_queue.wait();
+            }
+        }
+
+        pub fn tryPop(self: *Self) ?T {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            const item = self.ring_buffer.pop() catch return null;
+            self.write_queue.wakeAll();
+            return item;
+        }
+
+        pub fn closeReader(self: *Self) void {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            self.reader_closed = true;
+            self.write_queue.wakeAll();
+        }
+
+        pub fn closeWriter(self: *Self) void {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            self.writer_closed = true;
+            self.read_queue.wakeAll();
+        }
+    };
+}

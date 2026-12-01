@@ -79,6 +79,50 @@ including support for over-aligned allocations. Use `doom_os.writeAll(1, bytes)`
 for output; stdout and stderr go to the serial console. C programs can use the
 headers in `libc/include`.
 
+## Syscalls and sockets
+
+The C headers are installed in `zig-out/include/`. `sysio.h`, `sysproc.h`,
+`sysmem.h`, and `syssocket.h` expose the kernel calls. Most return -1 and set
+`errno` on failure. `syscall()` in `syscalls.h` instead returns the raw kernel
+result. The existing `brk` uses the kernel ABI: `brk(NULL)` returns the
+current break, and setting it returns 1 or a negative errno. `sleep` retains
+its existing void interface; `sys_sleep` reports errors. `sys_get_proc_uptime`
+returns a raw 32-bit millisecond counter, for which a negative errno cannot
+always be distinguished from a valid counter value.
+
+Socket calls are native to this kernel, not POSIX: `socket()` takes no
+arguments, `listen(fd)` has no backlog, `accept(fd)` returns a new descriptor,
+and `bind`/`connect` take a pointer and a byte length. Addresses are exact byte
+strings, not `sockaddr` structures. The kernel requires `listen` before
+`bind`. Socket reads block until data or peer closure; after buffered data is
+drained, peer closure produces EOF. Writes block when the buffer is full and
+fail with `EPIPE` if the peer has closed its reading end. A write interrupted
+after transferring some bytes returns the partial count.
+
+`socket-test.elf` is a two-process integration test: start two copies together
+to exercise address ownership, pending and accepted connections, a transfer
+larger than the socket buffer, EOF, broken pipes, and descriptor exhaustion.
+The default boot still starts Doom; an isolated test image can place two copies
+of this executable in the initrd as `doom-left.elf` and `doom-right.elf`.
+Synchronization assumes the current single-CPU scheduler and process-local
+descriptors; it is not an SMP or shared-descriptor implementation.
+
+`read_full(fd, buffer, count)` in `sysio.h` repeatedly calls `read` until
+`count` bytes arrive or EOF occurs. It returns the number read (possibly
+short on EOF), or -1 and `errno` on error. On error, any earlier bytes remain
+in the buffer but their count is not returned. Counts greater than `SSIZE_MAX`
+fail with `EINVAL`; a zero count returns zero without reading.
+
+Zig programs can import `doom_os` for `open`, `read`, `readFull`, `write`,
+`close`, `seek`, `execve`, `socket`, `bind`, `listen`, `accept`, `connect`,
+`sleep`, `processUptime`, `programBreak`, `setProgramBreak`, `framebuffer`,
+and `exit`. These use slices for buffers and addresses, sentinel-terminated
+slices for paths, and error unions for syscalls that can report errors.
+`readFull` has the same partial-EOF and error behavior as `read_full`.
+`writeAll` remains available with its existing `error.WriteFailed` interface.
+The kernel's `execve` currently starts another process and returns; it does not
+replace the caller and ignores `argv` and `envp`.
+
 The target is 32-bit freestanding x86. Pure Zig standard-library features such
 as collections, formatting, and algorithms work, but hosted OS features such as
 the standard filesystem, networking, threads, and process APIs do not

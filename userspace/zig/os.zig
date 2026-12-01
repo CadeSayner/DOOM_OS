@@ -3,8 +3,179 @@ const std = @import("std");
 
 extern fn malloc(size: usize) ?*anyopaque;
 extern fn free(ptr: ?*anyopaque) void;
-extern fn write(fd: c_int, buffer: [*]const u8, count: usize) isize;
-extern fn map_linear_framebuffer() ?*anyopaque;
+
+const c = struct {
+    extern var errno: c_int;
+    extern fn syscall(number: u32, arg1: u32, arg2: u32, arg3: u32) i32;
+    extern fn open(path: [*:0]const u8, flags: c_int, ...) c_int;
+    extern fn read(fd: c_int, buffer: [*]u8, count: usize) isize;
+    extern fn read_full(fd: c_int, buffer: [*]u8, count: usize) isize;
+    extern fn write(fd: c_int, buffer: [*]const u8, count: usize) isize;
+    extern fn close(fd: c_int) c_int;
+    extern fn lseek(fd: c_int, offset: i32, whence: c_int) i32;
+    extern fn execve(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) c_int;
+    extern fn socket() c_int;
+    extern fn bind(fd: c_int, address: [*]const u8, len: usize) c_int;
+    extern fn listen(fd: c_int) c_int;
+    extern fn accept(fd: c_int) c_int;
+    extern fn connect(fd: c_int, address: [*]const u8, len: usize) c_int;
+    extern fn sys_sleep(ms: u32) c_int;
+    extern fn sys_get_proc_uptime() u32;
+    extern fn map_linear_framebuffer() ?*anyopaque;
+    extern fn exit(code: c_int) noreturn;
+};
+
+pub const Fd = c_int;
+pub const Error = error{
+    FileNotFound,
+    ProcessNotFound,
+    BadFileDescriptor,
+    OutOfMemory,
+    BadAddress,
+    IsDirectory,
+    InvalidArgument,
+    TooManyOpenFiles,
+    InvalidSeek,
+    BrokenPipe,
+    NotImplemented,
+    NotASocket,
+    AddressInUse,
+    AddressNotAvailable,
+    NetworkDown,
+    NetworkUnreachable,
+    ConnectionAborted,
+    ConnectionReset,
+    NotConnected,
+    ConnectionRefused,
+    Unexpected,
+};
+
+fn errnoError(number: c_int) Error {
+    return switch (number) {
+        2 => error.FileNotFound,
+        3 => error.ProcessNotFound,
+        9 => error.BadFileDescriptor,
+        12 => error.OutOfMemory,
+        14 => error.BadAddress,
+        21 => error.IsDirectory,
+        22 => error.InvalidArgument,
+        24 => error.TooManyOpenFiles,
+        29 => error.InvalidSeek,
+        32 => error.BrokenPipe,
+        38 => error.NotImplemented,
+        88 => error.NotASocket,
+        98 => error.AddressInUse,
+        99 => error.AddressNotAvailable,
+        100 => error.NetworkDown,
+        101 => error.NetworkUnreachable,
+        103 => error.ConnectionAborted,
+        104 => error.ConnectionReset,
+        107 => error.NotConnected,
+        111 => error.ConnectionRefused,
+        else => error.Unexpected,
+    };
+}
+
+pub const OpenFlags = struct {
+    pub const read_only: c_int = 0;
+    pub const write_only: c_int = 1;
+    pub const read_write: c_int = 2;
+    pub const non_blocking: c_int = 0x0800;
+};
+
+pub const Whence = enum(c_int) { start = 0, current = 1, end = 2 };
+
+pub fn open(path: [:0]const u8, flags: c_int) Error!Fd {
+    const fd = c.open(path.ptr, flags);
+    if (fd < 0) return errnoError(c.errno);
+    return fd;
+}
+
+pub fn read(fd: Fd, buffer: []u8) Error!usize {
+    const n = c.read(fd, buffer.ptr, buffer.len);
+    if (n < 0) return errnoError(c.errno);
+    return @intCast(n);
+}
+
+/// Returns fewer bytes than requested only on EOF. On error, any bytes already
+/// read remain in buffer, but their count is unavailable.
+pub fn readFull(fd: Fd, buffer: []u8) Error!usize {
+    const n = c.read_full(fd, buffer.ptr, buffer.len);
+    if (n < 0) return errnoError(c.errno);
+    return @intCast(n);
+}
+
+pub fn write(fd: Fd, bytes: []const u8) Error!usize {
+    const n = c.write(fd, bytes.ptr, bytes.len);
+    if (n < 0) return errnoError(c.errno);
+    return @intCast(n);
+}
+
+pub fn close(fd: Fd) Error!void {
+    if (c.close(fd) < 0) return errnoError(c.errno);
+}
+
+pub fn seek(fd: Fd, offset: i32, whence: Whence) Error!u32 {
+    const position = c.lseek(fd, offset, @intFromEnum(whence));
+    if (position < 0) return errnoError(c.errno);
+    return @intCast(position);
+}
+
+pub fn execve(path: [:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) Error!void {
+    if (c.execve(path.ptr, argv, envp) < 0) return errnoError(c.errno);
+}
+
+pub fn socket() Error!Fd {
+    const fd = c.socket();
+    if (fd < 0) return errnoError(c.errno);
+    return fd;
+}
+
+pub fn bind(fd: Fd, address: []const u8) Error!void {
+    if (c.bind(fd, address.ptr, address.len) < 0) return errnoError(c.errno);
+}
+
+pub fn listen(fd: Fd) Error!void {
+    if (c.listen(fd) < 0) return errnoError(c.errno);
+}
+
+pub fn accept(fd: Fd) Error!Fd {
+    const accepted = c.accept(fd);
+    if (accepted < 0) return errnoError(c.errno);
+    return accepted;
+}
+
+pub fn connect(fd: Fd, address: []const u8) Error!void {
+    if (c.connect(fd, address.ptr, address.len) < 0) return errnoError(c.errno);
+}
+
+pub fn sleep(ms: u32) Error!void {
+    if (c.sys_sleep(ms) < 0) return errnoError(c.errno);
+}
+
+pub fn processUptime() u32 {
+    return c.sys_get_proc_uptime();
+}
+
+pub fn programBreak() Error!usize {
+    const result = c.syscall(45, 0, 0, 0);
+    if (result < 0 and result >= -4095) return errnoError(-result);
+    return @as(u32, @bitCast(result));
+}
+
+pub fn setProgramBreak(address: usize) Error!void {
+    if (address == 0) return error.InvalidArgument;
+    const result = c.syscall(45, address, 0, 0);
+    if (result < 0) return errnoError(-result);
+}
+
+pub fn framebuffer() Error!*anyopaque {
+    return c.map_linear_framebuffer() orelse return errnoError(c.errno);
+}
+
+pub fn exit(code: c_int) noreturn {
+    c.exit(code);
+}
 
 pub const allocator: std.mem.Allocator = .{
     .ptr = undefined,
@@ -47,12 +218,12 @@ fn dealloc(_: *anyopaque, memory: []u8, _: std.mem.Alignment, _: usize) void {
 pub fn writeAll(fd: c_int, bytes: []const u8) error{WriteFailed}!void {
     var written: usize = 0;
     while (written < bytes.len) {
-        const n = write(fd, bytes.ptr + written, bytes.len - written);
-        if (n <= 0) return error.WriteFailed;
-        written += @intCast(n);
+        const n = write(fd, bytes[written..]) catch return error.WriteFailed;
+        if (n == 0) return error.WriteFailed;
+        written += n;
     }
 }
 
 pub fn mapLinearFramebuffer() ?*anyopaque {
-    return map_linear_framebuffer();
+    return c.map_linear_framebuffer();
 }

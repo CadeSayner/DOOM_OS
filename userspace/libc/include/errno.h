@@ -16,6 +16,16 @@ extern int errno;
 #define EINVAL 22
 #define EMFILE 24
 #define ESPIPE 29
+#define EPIPE 32
 #define ENOSYS 38
+#define ENOTSOCK 88
+#define EADDRINUSE 98
+#define EADDRNOTAVAIL 99
+#define ENETDOWN 100
+#define ENETUNREACH 101
+#define ECONNABORTED 103
+#define ECONNRESET 104
+#define ENOTCONN 107
+#define ECONNREFUSED 111
 
 #endif //C_OS_ERRNO_H

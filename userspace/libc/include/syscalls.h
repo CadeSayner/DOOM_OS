@@ -17,6 +17,11 @@ void exit(int code);
 #define SYS_EXIT 40
 #define SYS_SLEEP 13
 #define SYS_BRK 45
+#define SYS_SOCKET 50
+#define SYS_BIND 51
+#define SYS_LISTEN 52
+#define SYS_ACCEPT 53
+#define SYS_CONNECT 54
 
 #define SYS_EXECVE 11
 #define SYS_GET_PROC_UPTIME 12
