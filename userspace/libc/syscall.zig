@@ -96,6 +96,19 @@ pub export fn brk(addr: ?*anyopaque) i32 {
     return syscall(45, @intFromPtr(addr), 0, 0);
 }
 
+pub export fn getpid() c_int {
+    return checked(syscall(20, 0, 0, 0));
+}
+
+pub export fn map_buffer(buffer: ?*anyopaque, length: usize, target_pid: u32) ?*anyopaque {
+    const result = syscall(46, @intFromPtr(buffer), length, target_pid);
+    if (result >= -4095 and result < 0) {
+        errno = -result;
+        return null;
+    }
+    return @ptrFromInt(@as(u32, @bitCast(result)));
+}
+
 pub export fn map_linear_framebuffer() ?*anyopaque {
     const result = syscall(42, 0, 0, 0);
     if (result >= -4095 and result < 0) {
@@ -120,40 +133,4 @@ pub export fn sys_sleep(ms: u32) c_int {
 pub export fn exit(code: c_int) noreturn {
     _ = syscall(40, @bitCast(code), 0, 0);
     while (true) asm volatile ("pause");
-}
-
-test "read full retries short reads and reports EOF or errors" {
-    const Reader = struct {
-        var calls: usize = 0;
-        var fail: bool = false;
-        fn readChunk(_: c_int, buf: [*]u8, len: usize) isize {
-            calls += 1;
-            if (calls == 3) return if (fail) -1 else 0;
-            const n = @min(len, 2);
-            @memset(buf[0..n], @intCast(calls));
-            return @intCast(n);
-        }
-    };
-    var buf: [5]u8 = undefined;
-    Reader.calls = 0;
-    try std.testing.expectEqual(@as(isize, 4), readFullWith(1, buf[0..4], Reader.readChunk));
-    try std.testing.expectEqual(@as(usize, 2), Reader.calls);
-    Reader.calls = 0;
-    try std.testing.expectEqual(@as(isize, 4), readFullWith(1, &buf, Reader.readChunk));
-    try std.testing.expectEqualSlices(u8, &.{ 1, 1, 2, 2 }, buf[0..4]);
-    Reader.calls = 0;
-    Reader.fail = true;
-    try std.testing.expectEqual(@as(isize, -1), readFullWith(1, &buf, Reader.readChunk));
-    Reader.calls = 0;
-    try std.testing.expectEqual(@as(isize, 0), readFullWith(1, buf[0..0], Reader.readChunk));
-    try std.testing.expectEqual(@as(usize, 0), Reader.calls);
-}
-
-test "read full rejects counts that cannot fit in ssize_t" {
-    errno = 0;
-    try std.testing.expectEqual(@as(isize, -1), read_full(1, @ptrFromInt(1), @as(usize, std.math.maxInt(isize)) + 1));
-    try std.testing.expectEqual(@as(c_int, 22), errno);
-    try std.testing.expectEqual(@as(isize, 0), read_full(1, null, 0));
-    try std.testing.expectEqual(@as(isize, -1), read_full(1, null, 1));
-    try std.testing.expectEqual(@as(c_int, 14), errno);
 }

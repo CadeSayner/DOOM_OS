@@ -12,17 +12,30 @@ longer builds the 21 grid variants. Existing files in `zig-out` are not
 automatically removed when a build target disappears; `zig build clean`
 removes the build output, cache, and `DOOMOS.iso`.
 
-The current kernel starts `doom-left.elf` and `doom-right.elf` explicitly.
-Although the build still accepts `-Dprogram`, the current startup code does
-not use it; changing that option does not select a different program.
+The kernel currently starts `client.elf` and `server.elf`. The build accepts
+`-Dprogram`, but the current startup code does not use it.
 `zig build iso` creates `DOOMOS.iso`; `zig build run` builds it and starts
 QEMU, and `zig build debug` starts QEMU paused for GDB.
+Both QEMU commands provide 896 MiB of RAM. The frame allocator uses only
+GRUB-reported usable RAM after the initrd, below the kernel's 960 MiB direct
+mapping limit; it still panics if it runs out of frames.
 
 To add a program, create `userspace/<name>/main.zig` or `main.c` and rebuild.
 The directory name becomes `<name>.elf`; use letters, digits, hyphens, and
 underscores. A directory cannot contain both entry files. Zig programs export
 a C-callable `main` returning `c_int`, as in `hello/main.zig`. The startup
 code supplies a placeholder `argv[0]` rather than command-line arguments.
+
+For a simple socket example, run `zig build run`. The kernel starts the
+client and server; the client waits for the server, sends a message and closes
+its connection. Both log to the serial console, and the server reads until EOF.
+
+## Graphics library
+
+`userspace/gfxlib/root.zig` is an empty Zig framebuffer library ready for
+implementation. The build produces `zig-out/lib/libgfxlib.a` and makes the
+module available as `@import("gfxlib")` to Zig user programs and the
+window-manager client. The module can import `doom_os`; it has no C API.
 
 ## Window-manager libraries
 
@@ -99,11 +112,6 @@ drained, peer closure produces EOF. Writes block when the buffer is full and
 fail with `EPIPE` if the peer has closed its reading end. A write interrupted
 after transferring some bytes returns the partial count.
 
-`socket-test.elf` is a two-process integration test: start two copies together
-to exercise address ownership, pending and accepted connections, a transfer
-larger than the socket buffer, EOF, broken pipes, and descriptor exhaustion.
-The default boot still starts Doom; an isolated test image can place two copies
-of this executable in the initrd as `doom-left.elf` and `doom-right.elf`.
 Synchronization assumes the current single-CPU scheduler and process-local
 descriptors; it is not an SMP or shared-descriptor implementation.
 
@@ -138,11 +146,6 @@ if (fds[0].revents.readable) {
 }
 ```
 
-`poll-test.elf` exercises file and socket readiness, timeout and wakeup
-behavior, and keyboard input. Its test initrd needs a one-byte `poll-data`
-file and copies of the test as `doom.elf` and `poll-test.elf`; press `a`
-when it prints `poll-test SEND KEY`.
-
 `read_full(fd, buffer, count)` in `sysio.h` repeatedly calls `read` until
 `count` bytes arrive or EOF occurs. It returns the number read (possibly
 short on EOF), or -1 and `errno` on error. On error, any earlier bytes remain
@@ -159,6 +162,29 @@ slices for paths, and error unions for syscalls that can report errors.
 The kernel's `execve` currently starts another process and returns; it does not
 replace the caller and ignores `argv` and `envp`.
 
+### Sharing a buffer
+
+`getpid()` in `sysproc.h` returns the current process ID, or -1 on error.
+`map_buffer(buffer, length, target_pid)` in `sysmem.h` maps writable user RAM
+into a live target process, returning the address **in the target**, or NULL
+and `errno` on error. Zig provides `try doom_os.getpid()` and
+`try doom_os.mapBuffer(buffer, target_pid)`; the latter returns a `usize`
+address, not a local pointer. Send the address and length to the target over
+a socket; the target can then construct a slice in its own address space.
+
+The mapping is writable in both processes and shares whole 4 KiB pages.
+Unaligned buffers also expose the bytes before and after the buffer on their
+first and last pages, so use dedicated page-aligned, page-sized allocations
+when those surrounding bytes must remain private. Untouched lazy heap pages
+are allocated and zeroed when shared. The physical display framebuffer is not
+a supported source. There is currently no unmap call: keep the original
+allocation alive and do not reuse it until the target process has exited.
+The caller must coordinate access and the target's lifetime. Any process can
+currently map into any live PID; there is no permission or isolation policy.
+The target's shared mappings occupy `0x90000000`–`0xA0000000` and are released
+with its address space. A full region, invalid range, zero length, and missing
+PID fail rather than replacing an existing mapping.
+
 The target is 32-bit freestanding x86. Pure Zig standard-library features such
 as collections, formatting, and algorithms work, but hosted OS features such as
 the standard filesystem, networking, threads, and process APIs do not
@@ -167,7 +193,8 @@ without SIMD. The libc is a small C-OS-compatible subset, not a complete ISO C
 library: its formatter supports `%s`, `%c`, `%d`, `%i`, `%u`, `%x`, `%X`,
 `%p`, and `%%`, with basic width and precision; unsupported formats fail.
 The initrd filesystem is read-only. Exiting a process returns control to the
-kernel; process resources are not yet reclaimed.
+kernel; some process resources, including user frames and page tables, are
+not yet reclaimed.
 
 Doom controls include WASD to move/turn, F or J to fire, and E, Space, or U
 to use doors. Escape opens the menu. Start a new game from the menu rather

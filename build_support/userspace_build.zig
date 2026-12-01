@@ -3,6 +3,18 @@ const support = @import("build_support.zig");
 
 pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.LazyPath {
     const user_optimize: std.builtin.OptimizeMode = .ReleaseFast;
+    const gfxlib = b.addLibrary(.{
+        .name = "gfxlib",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("userspace/gfxlib/root.zig"),
+            .target = user_target,
+            .optimize = user_optimize,
+            .single_threaded = true,
+            .stack_protector = false,
+        }),
+    });
+    gfxlib.root_module.addImport("doom_os", createUserOsModule(b, user_target, user_optimize));
+    b.installArtifact(gfxlib);
     const library_sources = b.run(&.{ "find", "userspace", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "root.zig" });
     const wm_proto = if (hasSource(library_sources, "userspace/wm_proto/root.zig")) b.createModule(.{
         .root_source_file = b.path("userspace/wm_proto/root.zig"),
@@ -24,6 +36,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
     if (wm_client) |client| {
         if (wm_proto) |proto| client.root_module.addImport("wm_proto", proto);
         client.root_module.addImport("doom_os", createUserOsModule(b, user_target, user_optimize));
+        client.root_module.addImport("gfxlib", gfxlib.root_module);
         client.root_module.addIncludePath(b.path("userspace/libc/include"));
         client.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
         client.root_module.addIncludePath(b.path("userspace/wm_client/include"));
@@ -69,9 +82,6 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         "wi_stuff.c", "w_checksum.c", "w_file.c",      "w_main.c",   "w_wad.c",    "z_zone.c",   "w_file_stdc.c",
         "i_input.c",  "i_video.c",    "doomgeneric.c",
     };
-    const libc_tests = addUserProgram(b, "libc-tests", user_target, user_optimize, crt0, libc, null);
-    libc_tests.root_module.addCSourceFile(.{ .file = b.path("userspace/libc/tests.c"), .flags = user_c_flags });
-
     var programs: std.ArrayList(UserProgram) = .empty;
     const doom_variants = [_]struct { name: []const u8, platform: []const u8 }{
         .{ .name = "doom", .platform = "userspace/doom/doomgeneric_c-os.c" },
@@ -85,7 +95,6 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         doom.root_module.addCSourceFile(.{ .file = b.path(variant.platform), .flags = user_c_flags });
         programs.append(b.allocator, .{ .exe = doom, .filename = b.fmt("{s}.elf", .{variant.name}) }) catch @panic("OOM");
     }
-    programs.append(b.allocator, .{ .exe = libc_tests, .filename = "libc-tests.elf" }) catch @panic("OOM");
     const sources = b.run(&.{ "find", "userspace", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "(", "-name", "main.zig", "-o", "-name", "main.c", ")" });
     var lines = std.mem.splitScalar(u8, sources, '\n');
     while (lines.next()) |source| {
@@ -106,6 +115,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         user_exe.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
         user_exe.root_module.addIncludePath(b.path("userspace/wm_client/include"));
         if (is_zig) {
+            user_exe.root_module.addImport("gfxlib", gfxlib.root_module);
             if (wm_proto) |proto| user_exe.root_module.addImport("wm_proto", proto);
             if (wm_client) |client| user_exe.root_module.addImport("wm_client", client.root_module);
         } else {

@@ -24,6 +24,8 @@ const process_start_virtual_address = 0x08048000;
 const page_directory_entry_flags = 0b10000011;
 const page_table_flags = 0b00000111; // Present, Read/Write, User
 const linear_frame_buffer_virtual_address = 0xA0000000;
+pub const shared_buffer_start = 0x90000000;
+pub const shared_buffer_end = linear_frame_buffer_virtual_address;
 const user_space_end = Constants.kernel_offset;
 const stack_base_virtual_address = 0xB0000000;
 const stack_pages_above_base = 5;
@@ -36,6 +38,8 @@ const kernel_stack_size = Constants.frame_size * frames_per_kernel_stack;
 extern fn switch_to_user_mode_process(e_entry: u32) callconv(.c) void;
 extern fn load_page_table(page_dir_phys: u32) void;
 extern fn switch_context(old_esp: *u32, new_esp: u32) callconv(.c) void;
+extern fn irq_save() u32;
+extern fn irq_restore(flags: u32) void;
 extern var initial_page_dir: [1024]u32;
 extern var stack_top: [*]u32;
 extern var stack_bottom: [*]u32;
@@ -87,6 +91,22 @@ pub const PageDirectory = struct {
         return pte >> 12;
     }
 
+    pub fn lookupWritableUser(self: *const PageDirectory, page_number: u32) ?u32 {
+        const pde = self.page_directory_table[(page_number >> 10) & 0x3FF];
+        if (pde & 7 != 7 or pde & 0x80 != 0) return null;
+        const page_table: [*]const volatile u32 = @ptrFromInt((pde & ~@as(u32, 0xFFF)) + Constants.kernel_offset);
+        const pte = page_table[page_number & 0x3FF];
+        if (pte & 7 != 7) return null;
+        return pte >> 12;
+    }
+
+    pub fn removeMapping(self: *PageDirectory, page_number: u32) void {
+        const pde = self.page_directory_table[(page_number >> 10) & 0x3FF];
+        if (pde & 1 == 0 or pde & 0x80 != 0) return;
+        const page_table: [*]volatile u32 = @ptrFromInt((pde & ~@as(u32, 0xFFF)) + Constants.kernel_offset);
+        page_table[page_number & 0x3FF] = 0;
+    }
+
     pub fn mapLinearFrameBuffer(self: *PageDirectory, allocator: std.mem.Allocator) !u32 {
         const fb = Vga.getLinearFrameBuffer();
         const physical_address: u32 = @intCast(fb.fb_linear_address);
@@ -104,6 +124,7 @@ pub const PageDirectory = struct {
 
 pub const Process = struct {
     pid: u32,
+    next_process: ?*Process,
     entry_point: u32, // wont need this remove it later when the starting point will be defined when it gets schedules or do i still need it?
     status: Status,
     page_directory: *PageDirectory, // owns the page directory
@@ -120,6 +141,16 @@ pub const Process = struct {
     waiter_ref_count: u32,
 
     pub fn destroy(self: *Process) !void {
+        const flags = irq_save();
+        var link = &processes;
+        while (link.*) |process| {
+            if (process == self) {
+                link.* = process.next_process;
+                break;
+            }
+            link = &process.next_process;
+        }
+        irq_restore(flags);
         Context.ctx.allocator.destroy(self.page_directory);
         Context.ctx.frame_allocator.freeVaddrFrames(self.kernel_stack_base, frames_per_kernel_stack);
         for (self.open_files) |file| {
@@ -146,8 +177,10 @@ pub const Process = struct {
         const base = Context.ctx.frame_allocator.allocateConsecutiveFrames(frames_per_kernel_stack);
         const kernel_stack_current = prepareKernelStack(base + kernel_stack_size, &taskEntry);
 
+        const flags = irq_save();
         process.* = .{
             .pid = next_pid,
+            .next_process = processes,
             .entry_point = entry_point,
             .status = .Ready,
             .kernel_stack_base = base,
@@ -164,6 +197,8 @@ pub const Process = struct {
             .allocator = allocator,
         };
         next_pid += 1;
+        processes = process;
+        irq_restore(flags);
         return process;
     }
 
@@ -189,6 +224,7 @@ pub const Process = struct {
             @intFromPtr(&stack_top);
         return .{
             .pid = 0,
+            .next_process = null,
             .entry_point = 0,
             .status = .Running,
             .page_directory = @ptrCast(&initial_page_dir),
@@ -231,7 +267,7 @@ pub const Process = struct {
     }
 
     pub fn setBrk(self: *Process, new_brk: u32) bool {
-        if (new_brk < self.sbrk or new_brk >= linear_frame_buffer_virtual_address) return false;
+        if (new_brk < self.sbrk or new_brk >= shared_buffer_start) return false;
         self.brk = new_brk;
         return true;
     }
@@ -294,6 +330,16 @@ pub export fn taskEntry() callconv(.c) noreturn {
 }
 
 var next_pid: u32 = 1;
+var processes: ?*Process = null;
+
+// Called with interrupts disabled by syscall dispatch.
+pub fn findProcess(pid: u32) ?*Process {
+    var current = processes;
+    while (current) |process| : (current = process.next_process) {
+        if (process.pid == pid and process.status != .Terminated) return process;
+    }
+    return null;
+}
 
 pub fn page_fault_handler(faulting_address: u32) i32 {
     const proc = Context.ctx.scheduler.executing_process orelse return -1;
@@ -331,7 +377,7 @@ pub fn elf32_parse_file(file_name: []const u8, allocator: std.mem.Allocator) !*P
 
         const start = segment.p_vaddr;
         const end = start + segment.p_memsz;
-        if (end > linear_frame_buffer_virtual_address) return error.InvalidElf;
+        if (end > shared_buffer_start) return error.InvalidElf;
         image_end = @max(image_end, end);
 
         const first_page = start / Constants.frame_size;

@@ -22,6 +22,8 @@ const c = struct {
     extern fn connect(fd: c_int, address: [*]const u8, len: usize) c_int;
     extern fn sys_sleep(ms: u32) c_int;
     extern fn sys_get_proc_uptime() u32;
+    extern fn getpid() c_int;
+    extern fn map_buffer(buffer: [*]u8, length: usize, target_pid: u32) ?[*]u8;
     extern fn map_linear_framebuffer() ?*anyopaque;
     extern fn exit(code: c_int) noreturn;
 };
@@ -180,6 +182,18 @@ pub fn sleep(ms: u32) Error!void {
 
 pub fn processUptime() u32 {
     return c.sys_get_proc_uptime();
+}
+
+pub fn getpid() Error!u32 {
+    const pid = c.getpid();
+    if (pid < 0) return errnoError(c.errno);
+    return @intCast(pid);
+}
+
+/// Returns an address in the target process, not a local slice.
+pub fn mapBuffer(buffer: []u8, target_pid: u32) Error!usize {
+    const address = c.map_buffer(buffer.ptr, buffer.len, target_pid) orelse return errnoError(c.errno);
+    return @intFromPtr(address);
 }
 
 pub fn programBreak() Error!usize {

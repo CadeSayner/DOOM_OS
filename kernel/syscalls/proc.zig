@@ -10,6 +10,11 @@ extern fn irq_restore(flags: u32) void;
 
 const max_path_len = 256;
 
+pub fn getpid(_: *InterruptRegisters) i32 {
+    const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
+    return @bitCast(proc.pid);
+}
+
 /// exit(code: ebx): terminates the calling process, does not return.
 pub fn exit(regs: *InterruptRegisters) noreturn {
     const proc = Context.ctx.scheduler.executing_process orelse @panic("Exit syscall triggered with no calling process!");

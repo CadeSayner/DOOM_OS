@@ -61,7 +61,7 @@ export fn kmain(magic: u32, multiboot_info: *Grub.MultibootInfo) callconv(.c) vo
 
     std.log.info("Initial frame: {d}", .{initial_frame});
 
-    Context.ctx.frame_allocator = FrameAllocator.init(initial_frame);
+    Context.ctx.frame_allocator = FrameAllocator.init(initial_frame, multiboot_info);
     Context.ctx.slab_allocator = SlabAllocator.init(&Context.ctx.frame_allocator);
     Context.ctx.allocator = Context.ctx.slab_allocator.allocator();
     Context.ctx.timer = Timer.init();
@@ -100,12 +100,17 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 }
 
 fn startInitialProcess() !void {
-    const doom_process_1 = Process.elf32_parse_file("doom.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom.elf", @errorName(err) });
+    const client_process = Process.elf32_parse_file("client.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "client.elf", @errorName(err) });
         return err;
     };
-   
-    try Context.ctx.scheduler.addProcess(doom_process_1);
+    const server_process = Process.elf32_parse_file("server.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "server.elf", @errorName(err) });
+        return err;
+    };
+
+    try Context.ctx.scheduler.addProcess(client_process);
+    try Context.ctx.scheduler.addProcess(server_process);
 
     Context.ctx.scheduler.schedule();
 }

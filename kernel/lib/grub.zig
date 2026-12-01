@@ -55,7 +55,7 @@ pub const MultibootInfo = extern struct {
     framebuffer_type: u8,
 };
 
-pub const MultibootMmapEntry = packed struct {
+pub const MultibootMmapEntry = extern struct {
     size: u32,
     addr_low: u32,
     addr_high: u32,

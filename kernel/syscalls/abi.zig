@@ -4,12 +4,14 @@ pub const open = 2;
 pub const close = 3;
 pub const poll = 7;
 pub const lseek = 8;
+pub const getpid = 20;
 pub const execve = 11;
 pub const get_proc_uptime = 12;
 pub const sleep = 13;
 pub const exit = 40;
 pub const map_fb = 42;
 pub const brk = 45;
+pub const map_buffer = 46;
 
 // socket syscalls 
 pub const socket = 50;

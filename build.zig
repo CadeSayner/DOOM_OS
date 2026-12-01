@@ -53,7 +53,7 @@ pub fn build(b: *std.Build) void {
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
     run_qemu.addArg("-cdrom");
     run_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
-    run_qemu.addArgs(&[_][]const u8{ "-boot", "d", "-serial", "stdio" });
+    run_qemu.addArgs(&[_][]const u8{ "-m", "896M", "-boot", "d", "-serial", "stdio" });
     run_qemu.step.dependOn(&make_iso.step);
 
     const run_step = b.step("run", "Build kernel, make ISO, boot in QEMU");
@@ -63,6 +63,7 @@ pub fn build(b: *std.Build) void {
     debug_qemu.addArg("-cdrom");
     debug_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
     debug_qemu.addArgs(&[_][]const u8{
+        "-m",         "896M",
         "-boot",      "d",
         "-d",         "int,cpu_reset",
         "-no-reboot", "-no-shutdown",

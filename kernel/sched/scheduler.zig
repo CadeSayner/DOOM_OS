@@ -103,7 +103,7 @@ fn reap() callconv(.c) noreturn {
             Context.ctx.scheduler.reap_queue.enqueue(process) catch @panic("Reaping failed due to reap queue overflow.");
             continue;
         }
-        std.log.info("Reaping process with pid {}", .{process.pid});
+        std.log.info("Process {d} exited; cleaning up its resources", .{process.pid});
         Process.destroy(process) catch |err| {
             std.log.err("Failed to destroy process: {}", .{err});
         };
