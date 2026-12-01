@@ -62,7 +62,6 @@ pub const Scheduler = struct {
         while (process_iterator.status == .Terminated) {
             // this will pop the old process off the queue which was the only active reference to it so it needs to be placed on some
             // kind of reaper queue that is registered maybe here actually
-            std.log.info("Encountered terminated process, popping", .{});
             process_iterator = self.run_queue.dequeue() orelse &self.boot_process;
         }
 

@@ -100,123 +100,17 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 }
 
 fn startInitialProcess() !void {
-    const doom_process_1 = Process.elf32_parse_file("doom-grid-1.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-1.elf", @errorName(err) });
+    const doom_process_1 = Process.elf32_parse_file("doom-left.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "doom-left.elf", @errorName(err) });
         return err;
     };
-    const doom_process_2 = Process.elf32_parse_file("doom-grid-2.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-2.elf", @errorName(err) });
+    const doom_process_2 = Process.elf32_parse_file("doom-right.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "doom-right.elf", @errorName(err) });
         return err;
     };
-    const doom_process_3 = Process.elf32_parse_file("doom-grid-3.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-3.elf", @errorName(err) });
-        return err;
-    };
-    const doom_process_4 = Process.elf32_parse_file("doom-grid-4.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-4.elf", @errorName(err) });
-        return err;
-    };
-    const doom_process_5 = Process.elf32_parse_file("doom-grid-5.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-5.elf", @errorName(err) });
-        return err;
-    };
-    const doom_process_6 = Process.elf32_parse_file("doom-grid-6.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-6.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_7 = Process.elf32_parse_file("doom-grid-7.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-7.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_8 = Process.elf32_parse_file("doom-grid-8.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-8.elf", @errorName(err) });
-        return err;
-    };
-    const doom_process_9 = Process.elf32_parse_file("doom-grid-9.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-9.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_10 = Process.elf32_parse_file("doom-grid-10.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-10.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_11 = Process.elf32_parse_file("doom-grid-11.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-11.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_12 = Process.elf32_parse_file("doom-grid-12.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-12.elf", @errorName(err) });
-        return err;
-    };  
-
-        const doom_process_13 = Process.elf32_parse_file("doom-grid-13.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-13.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_14 = Process.elf32_parse_file("doom-grid-14.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-14.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_15 = Process.elf32_parse_file("doom-grid-15.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-15.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_16 = Process.elf32_parse_file("doom-grid-16.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-16.elf", @errorName(err) });
-        return err;
-    };  
-
-
-    const doom_process_17 = Process.elf32_parse_file("doom-grid-17.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-17.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_18 = Process.elf32_parse_file("doom-grid-18.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-18.elf", @errorName(err) });
-        return err;
-    };  
-
-        const doom_process_19 = Process.elf32_parse_file("doom-grid-19.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-19.elf", @errorName(err) });
-        return err;
-    };
-
-    const doom_process_20 = Process.elf32_parse_file("doom-grid-20.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-grid-20.elf", @errorName(err) });
-        return err;
-    };
-
-
-
+   
     try Context.ctx.scheduler.addProcess(doom_process_1);
     try Context.ctx.scheduler.addProcess(doom_process_2);
-    try Context.ctx.scheduler.addProcess(doom_process_3);
-    try Context.ctx.scheduler.addProcess(doom_process_4);
-    try Context.ctx.scheduler.addProcess(doom_process_5);
-    try Context.ctx.scheduler.addProcess(doom_process_6);
-    try Context.ctx.scheduler.addProcess(doom_process_7);
-    try Context.ctx.scheduler.addProcess(doom_process_8);
-    try Context.ctx.scheduler.addProcess(doom_process_9);
-    try Context.ctx.scheduler.addProcess(doom_process_10);
-    try Context.ctx.scheduler.addProcess(doom_process_11);
-    try Context.ctx.scheduler.addProcess(doom_process_12);
-    try Context.ctx.scheduler.addProcess(doom_process_13);
-    try Context.ctx.scheduler.addProcess(doom_process_14);
-    try Context.ctx.scheduler.addProcess(doom_process_15);
-    try Context.ctx.scheduler.addProcess(doom_process_16);
-    try Context.ctx.scheduler.addProcess(doom_process_17);
-    try Context.ctx.scheduler.addProcess(doom_process_18);
-    try Context.ctx.scheduler.addProcess(doom_process_19);
-    try Context.ctx.scheduler.addProcess(doom_process_20);
 
     Context.ctx.scheduler.schedule();
 }

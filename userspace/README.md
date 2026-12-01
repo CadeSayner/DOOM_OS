@@ -1,48 +1,83 @@
 # User programs
 
-`zig build` builds the kernel, static Zig libc, Doom, and every program in
-`user_programs/<name>/main.zig` or `user_programs/<name>/main.c`. It puts the
-executables, `kernel.bin`, and the generated `init_rd.tar` in `zig-out/bin/`;
-the library is `zig-out/lib/libdoomc.a`. The initrd contains all the programs
-and the existing `doom1.wad`. The original boot tar is not modified.
+Run `zig build` from the repository root. The root `build.zig` coordinates
+`kernel_build.zig` and `userspace_build.zig`; the latter builds the static Zig
+libc, Doom, user programs, and an initrd. Executables, `kernel.bin`, and the
+generated `init_rd.tar` go in `zig-out/bin/`, and `libdoomc.a` goes in
+`zig-out/lib/`. The initrd contains the programs and the existing `doom1.wad`;
+the original boot tar is not modified.
 
-The build also produces `doom-left.elf` and `doom-right.elf`. When launched
-concurrently, they draw independent Doom instances on the left and right halves
-of the existing 1280x720 framebuffer layout. Both instances receive keyboard
-input. These executables do not launch each other; arrange for both to be
-started using your existing process-launch mechanism.
+The build produces `doom.elf`, `doom-left.elf`, and `doom-right.elf`, but no
+longer builds the 21 grid variants. Existing files in `zig-out` are not
+automatically removed when a build target disappears; `zig build clean`
+removes the build output, cache, and `DOOMOS.iso`.
 
-The build also produces `doom-grid-1.elf` through `doom-grid-21.elf`, arranged
-in a 7-by-3 grid on the same framebuffer. Launch all 21 to fill the grid; they
-do not launch each other. The count was tested with QEMU's default RAM and is
-not a guarantee for other hardware or longer workloads.
+The current kernel starts `doom-left.elf` and `doom-right.elf` explicitly.
+Although the build still accepts `-Dprogram`, the current startup code does
+not use it; changing that option does not select a different program.
+`zig build iso` creates `DOOMOS.iso`; `zig build run` builds it and starts
+QEMU, and `zig build debug` starts QEMU paused for GDB.
 
-Run Doom with `zig build run`. To start another executable from the same
-initrd, use for example:
+To add a program, create `userspace/<name>/main.zig` or `main.c` and rebuild.
+The directory name becomes `<name>.elf`; use letters, digits, hyphens, and
+underscores. A directory cannot contain both entry files. Zig programs export
+a C-callable `main` returning `c_int`, as in `hello/main.zig`. The startup
+code supplies a placeholder `argv[0]` rather than command-line arguments.
+
+## Window-manager libraries
+
+The build is prepared for these files, but no window-manager functionality is
+implemented yet:
 
 ```
-zig build run -Dprogram=zig-hello.elf
-zig build run -Dprogram=hello.elf
-zig build run -Dprogram=zig-tests.elf
-zig build run -Dprogram=libc-tests.elf
+userspace/wm_proto/root.zig          shared Zig types
+userspace/wm_proto/include/*.h       corresponding C types
+userspace/wm_client/root.zig         client implementation and exports
+userspace/wm_client/include/*.h      C client API
+userspace/wm_server/main.zig        server program
 ```
 
-`zig build iso` builds `DOOMOS.iso` without running QEMU. The same `-Dprogram`
-option works with `zig build`, `iso`, `run`, and `debug`. The kernel reports
-an error if the requested executable is missing or invalid.
+When `wm_proto/root.zig` exists, Zig user programs and the client can import
+it as `@import("wm_proto")`. It is a Zig module, not a separate binary library:
+types alone do not need linking. When `wm_client/root.zig` exists, the build
+also creates `zig-out/lib/libwm_client.a`. Zig user programs can import its
+module as `@import("wm_client")`; C user programs automatically link the
+archive. The client can import `doom_os` and, when present, `wm_proto`.
+Header files in the two `include` directories are made available to user
+programs and installed in `zig-out/include/`. Create `wm_server/main.zig` and
+the normal program discovery adds `wm_server.elf` to the initrd. The kernel
+does not automatically start it.
 
-To add a program, create `user_programs/<name>/main.zig` or `main.c` and
-rebuild. The directory name becomes `<name>.elf`; use letters, digits,
-hyphens, and underscores. A directory cannot contain both entry files.
-The loader currently starts one process, and its startup code supplies a
-placeholder `argv[0]` rather than command-line arguments.
+For example, a client function can be declared `pub export fn` in Zig and
+declared with a matching prototype in a C header. A Zig consumer can import
+the module and call its `pub` declarations directly; a C consumer includes
+the header and links the archive. Zig code using C declarations via
+`@cImport` or `extern fn` instead of importing the Zig module also needs the
+archive linked explicitly with `user_exe.root_module.linkLibrary(client)` in
+the userspace build. The archive is built for this OS's 32-bit freestanding
+x86 target, not for arbitrary hosted C or Zig programs.
 
-Zig programs export a C-callable `main` returning `c_int`, as in
-`zig-hello/main.zig`. Import `doom_os` and pass `doom_os.allocator` to Zig
-containers and formatting functions. It is a `std.mem.Allocator` backed by
-this project's `malloc`/`free`, including support for over-aligned allocations.
-Use `doom_os.writeAll(1, bytes)` for output; stdout and stderr go to the
-serial console. C programs can use the headers in `libc/include`.
+`export fn` uses the target's C calling convention by default, so an explicit
+`callconv(.c)` is optional on these exported functions. `pub` exposes a Zig
+declaration to Zig imports; `export` creates a linker-visible symbol. Neither
+creates a C header. Match the parameter and return types to the C prototype;
+use C-compatible types and `extern struct` for shared structs, not ordinary
+Zig structs, slices, or error unions at the C boundary.
+
+Maintain matching definitions in the Zig module and C header (or choose one
+authoritative representation and generate/import the other). Fixed-width
+fields, layout, alignment, padding and endianness must agree. For communication
+between separate processes, a shared C ABI alone is not IPC: define a message
+format and transport, and do not send process-local pointers as message data.
+The kernel and userspace still need whatever IPC mechanism that transport uses.
+
+## Runtime limitations
+
+Import `doom_os` and pass `doom_os.allocator` to Zig containers and formatting
+functions. It is a `std.mem.Allocator` backed by this project's `malloc`/`free`,
+including support for over-aligned allocations. Use `doom_os.writeAll(1, bytes)`
+for output; stdout and stderr go to the serial console. C programs can use the
+headers in `libc/include`.
 
 The target is 32-bit freestanding x86. Pure Zig standard-library features such
 as collections, formatting, and algorithms work, but hosted OS features such as
