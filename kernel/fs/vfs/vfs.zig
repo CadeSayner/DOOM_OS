@@ -7,6 +7,7 @@ const CharacterDevice = @import("character_device.zig");
 const Ps2CharacterDevice = CharacterDevice.CharacterDevice(Ps2.KeyEvent);
 const Ps2CharacterDeviceFile = CharacterDevice.CharacterDeviceFile(Ps2.KeyEvent);
 const Socket = @import("../../ipc/socket/socket.zig").Socket;
+const Poll = @import("poll.zig");
 
 pub const Inode = struct {
     inode_number: usize,
@@ -70,8 +71,17 @@ pub const File = struct {
         return switch (self.implementation) {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.read(buffer),
-            .ps2_char_file => |*char| char.read(@ptrCast(buffer)),
+            .ps2_char_file => |*char| if (buffer.len < @sizeOf(Ps2.KeyEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
             .socket => |socket| socket.read(buffer),
+        };
+    }
+
+    pub fn poll(self: *File, events: u16, table: ?*Poll.PollTable) u16 {
+        return switch (self.implementation) {
+            .tty => Poll.ERR,
+            .tar => events & (Poll.IN | Poll.OUT),
+            .ps2_char_file => |*char| char.poll(events, table),
+            .socket => |socket| socket.poll(events, table),
         };
     }
 

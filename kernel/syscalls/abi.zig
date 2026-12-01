@@ -2,6 +2,7 @@ pub const read = 0;
 pub const write = 1;
 pub const open = 2;
 pub const close = 3;
+pub const poll = 7;
 pub const lseek = 8;
 pub const execve = 11;
 pub const get_proc_uptime = 12;

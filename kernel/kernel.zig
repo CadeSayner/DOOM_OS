@@ -100,17 +100,12 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 }
 
 fn startInitialProcess() !void {
-    const doom_process_1 = Process.elf32_parse_file("doom-left.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-left.elf", @errorName(err) });
-        return err;
-    };
-    const doom_process_2 = Process.elf32_parse_file("doom-right.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom-right.elf", @errorName(err) });
+    const doom_process_1 = Process.elf32_parse_file("doom.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "doom.elf", @errorName(err) });
         return err;
     };
    
     try Context.ctx.scheduler.addProcess(doom_process_1);
-    try Context.ctx.scheduler.addProcess(doom_process_2);
 
     Context.ctx.scheduler.schedule();
 }

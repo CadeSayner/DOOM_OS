@@ -108,6 +108,7 @@ const Syscall = struct {
     const gfx = @import("../../syscalls/gfx.zig");
     const proc = @import("../../syscalls/proc.zig");
     const ipc = @import("../../syscalls/ipc.zig");
+    const poll = @import("../../syscalls/poll.zig");
 };
 
 const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
@@ -117,6 +118,7 @@ const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
     table[Syscall.abi.write] = &Syscall.io.write;
     table[Syscall.abi.open] = &Syscall.io.open;
     table[Syscall.abi.close] = &Syscall.io.close;
+    table[Syscall.abi.poll] = &Syscall.poll.poll;
     table[Syscall.abi.lseek] = &Syscall.io.lseek;
     table[Syscall.abi.execve] = &Syscall.proc.execve;
     table[Syscall.abi.get_proc_uptime] = &Syscall.proc.getProcUptime;

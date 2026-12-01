@@ -36,6 +36,10 @@ pub export fn close(fd: c_int) c_int {
     return checked(syscall(3, @bitCast(fd), 0, 0));
 }
 
+pub export fn poll(fds: ?[*]u8, count: u32, timeout: c_int) c_int {
+    return checked(syscall(7, @intFromPtr(fds), count, @bitCast(timeout)));
+}
+
 pub export fn lseek(fd: c_int, offset: i32, whence: c_int) i32 {
     return checked(syscall(8, @bitCast(fd), @bitCast(offset), @bitCast(whence)));
 }

@@ -107,6 +107,42 @@ of this executable in the initrd as `doom-left.elf` and `doom-right.elf`.
 Synchronization assumes the current single-CPU scheduler and process-local
 descriptors; it is not an SMP or shared-descriptor implementation.
 
+### Polling
+
+C programs can include `poll.h` and call `poll(fds, nfds, timeout_ms)`.
+It returns the number of entries with nonzero `revents`, zero on timeout,
+or -1 with `errno` on error. A negative timeout waits indefinitely, zero
+checks immediately, and a positive timeout is in milliseconds. Negative
+descriptors are ignored; invalid descriptors receive `POLLNVAL`. `POLLERR`,
+`POLLHUP`, and `POLLNVAL` are reported even when not requested. Up to 32
+entries are supported; larger arrays fail with `EINVAL`.
+
+Regular files are always readable and writable for polling purposes, including
+at EOF (writes still fail on the read-only filesystem). Descriptor 1 is
+writable; descriptor 0 is not currently backed by a file. Keyboard input is
+readable when an event is queued. A listener is readable when a connection is
+pending; connected sockets are readable for data or EOF, writable when buffer
+space is available, and report hangup when the peer closes. An unconnected
+socket reports `POLLERR`. `POLLPRI` is defined for compatibility but no current
+file type reports it. The placeholder tty reports `POLLERR`.
+
+Zig code uses slices and typed event flags:
+
+```zig
+var fds = [_]doom_os.PollFd{
+    .{ .fd = client, .events = .{ .readable = true } },
+};
+_ = try doom_os.poll(&fds, null); // null means wait indefinitely
+if (fds[0].revents.readable) {
+    // Read from client.
+}
+```
+
+`poll-test.elf` exercises file and socket readiness, timeout and wakeup
+behavior, and keyboard input. Its test initrd needs a one-byte `poll-data`
+file and copies of the test as `doom.elf` and `poll-test.elf`; press `a`
+when it prints `poll-test SEND KEY`.
+
 `read_full(fd, buffer, count)` in `sysio.h` repeatedly calls `read` until
 `count` bytes arrive or EOF occurs. It returns the number read (possibly
 short on EOF), or -1 and `errno` on error. On error, any earlier bytes remain

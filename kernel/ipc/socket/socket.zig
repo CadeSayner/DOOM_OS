@@ -2,6 +2,7 @@ const std = @import("std");
 const File = @import("../../fs/vfs/vfs.zig").File;
 const WaitableRingBuffer = @import("../../lib/ring_buffer.zig").WaitableRingBuffer;
 const WaitableQueue = @import("../../lib/queue.zig").WaitableQueue;
+const Poll = @import("../../fs/vfs/poll.zig");
 
 extern fn irq_save() u32;
 extern fn irq_restore(flags: u32) void;
@@ -90,6 +91,28 @@ pub const Socket = struct {
         self.socket_role = .client;
         self.shared_channel = shared_channel;
         self.socket_state = .connected;
+    }
+
+    pub fn poll(self: *Socket, events: u16, table: ?*Poll.PollTable) u16 {
+        if (self.socket_state == .listening) {
+            if (table) |t| {
+                if (events & Poll.IN != 0) t.add(&self.pending_connection_queue.wait_queue);
+            }
+            return if (events & Poll.IN != 0 and self.pending_connection_queue.queue.len != 0) Poll.IN else 0;
+        }
+        if (self.socket_state != .connected) return Poll.ERR;
+        const channel = self.shared_channel orelse return Poll.ERR;
+        const incoming = if (self.socket_role == .server) &channel.c2s else &channel.s2c;
+        const outgoing = if (self.socket_role == .server) &channel.s2c else &channel.c2s;
+        if (table) |t| {
+            t.add(&incoming.read_queue);
+            if (events & Poll.OUT != 0) t.add(&outgoing.write_queue);
+        }
+        var ready: u16 = 0;
+        if (incoming.writer_closed) ready |= Poll.HUP;
+        if (events & Poll.IN != 0 and (!incoming.ring_buffer.isEmpty() or incoming.writer_closed)) ready |= Poll.IN;
+        if (events & Poll.OUT != 0 and !outgoing.reader_closed and !outgoing.ring_buffer.isFull()) ready |= Poll.OUT;
+        return ready;
     }
 
     pub fn read(self: *Socket, buffer: []u8) !usize {

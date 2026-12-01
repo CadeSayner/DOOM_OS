@@ -14,12 +14,12 @@ pub const Waiter = struct {
 
     // The waiter is invalid after this is called and should not be used again
     pub fn wake(self: *Waiter) void {
-        if (self.waiting_process.status != .Terminated) {
+        if (self.waiting_process.status == .Waiting) {
             self.waiting_process.status = .Ready;
+            (Context.ctx.scheduler.addProcess(self.waiting_process) catch |err| switch (err) {
+                error.QueueFull => @panic("No more space on the run queue"),
+            });
         }
-        (Context.ctx.scheduler.addProcess(self.waiting_process) catch |err| switch (err) {
-            error.QueueFull => @panic("No more space on the run queue"),
-        });
         self.waiting_process.removeWaiterRef();
     }
 
@@ -56,10 +56,52 @@ pub const TimedWaitList = struct {
             }
         }
     }
+
+    pub fn cancel(self: *TimedWaitList, proc: *Process) void {
+        const flags = irq_save();
+        defer irq_restore(flags);
+        for (&self.entries) |*slot| {
+            if (slot.*) |*waiter| {
+                if (waiter.waiting_process == proc) {
+                    proc.removeWaiterRef();
+                    slot.* = null;
+                    return;
+                }
+            }
+        }
+    }
+};
+
+pub const PollWaiter = struct {
+    process: *Process,
+    queue: *WaitQueue,
+    next: ?*PollWaiter,
+
+    pub fn remove(self: *PollWaiter) void {
+        var link = &self.queue.poll_waiters;
+        while (link.*) |entry| {
+            if (entry == self) {
+                link.* = entry.next;
+                self.process.removeWaiterRef();
+                return;
+            }
+            link = &entry.next;
+        }
+        unreachable;
+    }
 };
 
 pub const WaitQueue = struct {
     waiters: Queue(max_waiters, Waiter) = .{},
+    poll_waiters: ?*PollWaiter = null,
+
+    // Caller holds interrupts disabled until the registration is removed.
+    pub fn addPollWaiter(self: *WaitQueue, waiter: *PollWaiter, process: *Process) void {
+        process.addWaiterRef();
+        waiter.* = .{ .process = process, .queue = self, .next = self.poll_waiters };
+        self.poll_waiters = waiter;
+    }
+
     pub fn addWaiter(self: *WaitQueue, process: *Process) !void {
         const flags = irq_save();
         defer irq_restore(flags);
@@ -73,6 +115,14 @@ pub const WaitQueue = struct {
     pub fn wakeAll(self: *WaitQueue) void {
         while (self.waiters.len > 0) {
             self.wakeOne();
+        }
+        var entry = self.poll_waiters;
+        while (entry) |waiter| : (entry = waiter.next) {
+            const proc = waiter.process;
+            if (proc.status == .Waiting) {
+                proc.status = .Ready;
+                Context.ctx.scheduler.addProcess(proc) catch @panic("No more space on the run queue");
+            }
         }
     }
 

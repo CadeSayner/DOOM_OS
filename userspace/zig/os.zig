@@ -12,6 +12,7 @@ const c = struct {
     extern fn read_full(fd: c_int, buffer: [*]u8, count: usize) isize;
     extern fn write(fd: c_int, buffer: [*]const u8, count: usize) isize;
     extern fn close(fd: c_int) c_int;
+    extern fn poll(fds: [*]PollFd, count: u32, timeout: c_int) c_int;
     extern fn lseek(fd: c_int, offset: i32, whence: c_int) i32;
     extern fn execve(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) c_int;
     extern fn socket() c_int;
@@ -84,6 +85,30 @@ pub const OpenFlags = struct {
 };
 
 pub const Whence = enum(c_int) { start = 0, current = 1, end = 2 };
+
+pub const PollEvents = packed struct(u16) {
+    readable: bool = false,
+    priority: bool = false,
+    writable: bool = false,
+    error_condition: bool = false,
+    hangup: bool = false,
+    invalid: bool = false,
+    reserved: u10 = 0,
+};
+
+pub const PollFd = extern struct {
+    fd: Fd,
+    events: PollEvents = .{},
+    revents: PollEvents = .{},
+};
+
+/// null waits indefinitely; zero checks without waiting.
+pub fn poll(fds: []PollFd, timeout_ms: ?u31) Error!usize {
+    const timeout: c_int = if (timeout_ms) |ms| @intCast(ms) else -1;
+    const result = c.poll(fds.ptr, fds.len, timeout);
+    if (result < 0) return errnoError(c.errno);
+    return @intCast(result);
+}
 
 pub fn open(path: [:0]const u8, flags: c_int) Error!Fd {
     const fd = c.open(path.ptr, flags);

@@ -4,10 +4,10 @@ const Inode = @import("vfs.zig").Inode;
 const Serial = @import("../../drivers/serial.zig");
 const Ps2 = @import("../../drivers/ps2.zig");
 const SequenceBuffer = @import("../../lib/sequence.zig").SequenceBuffer;
-const Context = @import("../../context.zig");
 const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
 const WaitQueue = @import("../../sched/waiter.zig").WaitQueue;
 const Process = @import("../../proc/process.zig").Process;
+const Poll = @import("poll.zig");
 
 extern fn irq_save() u32;
 extern fn irq_restore(flags: u32) void;
@@ -59,27 +59,30 @@ pub fn CharacterDeviceFile(T: type) type {
 
         seq_no: u64 = 0,
 
+        pub fn poll(self: *Self, events: u16, table: ?*Poll.PollTable) u16 {
+            if (events & Poll.IN == 0) return 0;
+            if (table) |t| t.add(&self.char.waiters);
+            return if (self.seq_no < self.char.sequence_buffer.next_seq) Poll.IN else 0;
+        }
+
         pub fn read(self: *Self, out: *T) !usize {
-            if (OpenFlags.has(self.flags, OpenFlags.nonblock)) {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            while (true) {
                 if (!self.char.sequence_buffer.readAt(self.seq_no, out)) {
                     if (self.char.sequence_buffer.next_seq > self.seq_no) {
                         out.* = self.char.sequence_buffer.readOldest();
                         self.seq_no = self.char.sequence_buffer.oldestSeq() + 1;
                     } else {
-                        return 0;
+                        if (OpenFlags.has(self.flags, OpenFlags.nonblock)) return 0;
+                        try self.char.waiters.wait();
+                        continue;
                     }
                 } else {
                     self.seq_no += 1;
                 }
-            } else {
-                const flags = irq_save();
-                const current_proc = Context.ctx.scheduler.executing_process orelse return error.Unsupported;
-                current_proc.status = .Waiting;
-                try self.char.addWaiter(current_proc);
-                Context.ctx.scheduler.schedule();
-                irq_restore(flags);
+                return @sizeOf(T);
             }
-            return @sizeOf(T);
         }
 
         pub fn write(self: *Self, value: T) void {
