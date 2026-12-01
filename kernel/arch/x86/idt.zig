@@ -126,6 +126,7 @@ const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
     table[Syscall.abi.sleep] = &Syscall.proc.sleep;
     table[Syscall.abi.exit] = &Syscall.proc.exit;
     table[Syscall.abi.map_fb] = &Syscall.gfx.mapFramebuffer;
+    table[Syscall.abi.framebuffer_info] = &Syscall.gfx.framebufferInfo;
     table[Syscall.abi.brk] = &Syscall.mem.brk;
     table[Syscall.abi.map_buffer] = &Syscall.mem.mapBuffer;
     table[Syscall.abi.socket] = &Syscall.ipc.socket;

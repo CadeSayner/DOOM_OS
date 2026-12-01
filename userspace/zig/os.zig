@@ -25,6 +25,7 @@ const c = struct {
     extern fn getpid() c_int;
     extern fn map_buffer(buffer: [*]u8, length: usize, target_pid: u32) ?[*]u8;
     extern fn map_linear_framebuffer() ?*anyopaque;
+    extern fn get_framebuffer_info(info: *FramebufferInfo) c_int;
     extern fn exit(code: c_int) noreturn;
 };
 
@@ -35,6 +36,7 @@ pub const Error = error{
     BadFileDescriptor,
     OutOfMemory,
     BadAddress,
+    NoDevice,
     IsDirectory,
     InvalidArgument,
     TooManyOpenFiles,
@@ -51,6 +53,7 @@ pub const Error = error{
     NotConnected,
     ConnectionRefused,
     Unexpected,
+    UnsupportedFramebufferFormat,
 };
 
 fn errnoError(number: c_int) Error {
@@ -60,6 +63,7 @@ fn errnoError(number: c_int) Error {
         9 => error.BadFileDescriptor,
         12 => error.OutOfMemory,
         14 => error.BadAddress,
+        19 => error.NoDevice,
         21 => error.IsDirectory,
         22 => error.InvalidArgument,
         24 => error.TooManyOpenFiles,
@@ -212,6 +216,26 @@ pub fn framebuffer() Error!*anyopaque {
     return c.map_linear_framebuffer() orelse return errnoError(c.errno);
 }
 
+pub const FramebufferInfo = extern struct {
+    width: u32,
+    height: u32,
+    pitch_bytes: u32,
+    bits_per_pixel: u8,
+    framebuffer_type: u8,
+    red_position: u8,
+    red_mask_size: u8,
+    green_position: u8,
+    green_mask_size: u8,
+    blue_position: u8,
+    blue_mask_size: u8,
+};
+
+pub fn framebufferInfo() Error!FramebufferInfo {
+    var info: FramebufferInfo = undefined;
+    if (c.get_framebuffer_info(&info) < 0) return errnoError(c.errno);
+    return info;
+}
+
 pub fn exit(code: c_int) noreturn {
     c.exit(code);
 }
@@ -263,6 +287,16 @@ pub fn writeAll(fd: c_int, bytes: []const u8) error{WriteFailed}!void {
     }
 }
 
-pub fn mapLinearFramebuffer() ?*anyopaque {
-    return c.map_linear_framebuffer();
+/// The returned pixels include any row padding. Use framebufferInfo for the stride.
+pub fn mapLinearFramebuffer() Error![]u32 {
+    const info = try framebufferInfo();
+    if (info.bits_per_pixel != 32 or info.framebuffer_type != 1)
+        return error.UnsupportedFramebufferFormat;
+    if (info.width == 0 or info.height == 0 or info.pitch_bytes % @sizeOf(u32) != 0 or
+        info.pitch_bytes / @sizeOf(u32) < info.width) return error.InvalidArgument;
+    const count = std.math.mul(usize, info.pitch_bytes / @sizeOf(u32), info.height) catch return error.InvalidArgument;
+    const address = try framebuffer();
+    if (@intFromPtr(address) % @alignOf(u32) != 0) return error.UnsupportedFramebufferFormat;
+    const pixels: [*]u32 = @ptrFromInt(@intFromPtr(address));
+    return pixels[0..count];
 }

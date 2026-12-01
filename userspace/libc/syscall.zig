@@ -118,6 +118,10 @@ pub export fn map_linear_framebuffer() ?*anyopaque {
     return @ptrFromInt(@as(u32, @bitCast(result)));
 }
 
+pub export fn get_framebuffer_info(info: ?*anyopaque) c_int {
+    return checked(syscall(43, @intFromPtr(info), 0, 0));
+}
+
 pub export fn sys_get_proc_uptime() u32 {
     return @bitCast(syscall(12, 0, 0, 0));
 }

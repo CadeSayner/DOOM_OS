@@ -17,6 +17,21 @@ pub const MultibootSymbolUnion = extern union {
     elf_sec: MultibootElfSectionHeaderTable,
 };
 
+pub const MultibootFramebufferColor = extern union {
+    rgb: extern struct {
+        red_position: u8,
+        red_mask_size: u8,
+        green_position: u8,
+        green_mask_size: u8,
+        blue_position: u8,
+        blue_mask_size: u8,
+    },
+    palette: extern struct {
+        address: u32,
+        count: u16,
+    },
+};
+
 pub const MultibootInfo = extern struct {
     flags: u32,
     mem_lower: u32,
@@ -53,6 +68,7 @@ pub const MultibootInfo = extern struct {
     framebuffer_height: u32,
     framebuffer_bpp: u8,
     framebuffer_type: u8,
+    framebuffer_color: MultibootFramebufferColor,
 };
 
 pub const MultibootMmapEntry = extern struct {

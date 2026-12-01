@@ -109,11 +109,17 @@ pub const PageDirectory = struct {
 
     pub fn mapLinearFrameBuffer(self: *PageDirectory, allocator: std.mem.Allocator) !u32 {
         const fb = Vga.getLinearFrameBuffer();
+        if (!fb.available or fb.fb_linear_address == 0 or fb.fb_linear_address > std.math.maxInt(u32) or
+            fb.pitch_pixels == 0 or fb.fb_height == 0) return error.InvalidFramebuffer;
+        const size = @as(u64, fb.pitch_pixels) * fb.fb_height;
+        const offset: u32 = @intCast(fb.fb_linear_address & 0xFFF);
+        const bytes = size + offset;
+        const region_size = stack_base_virtual_address - stack_pages_below_base * Constants.frame_size - linear_frame_buffer_virtual_address;
+        if (bytes > region_size or fb.fb_linear_address + size > @as(u64, 1) << 32)
+            return error.InvalidFramebuffer;
         const physical_address: u32 = @intCast(fb.fb_linear_address);
         const physical_base = physical_address & ~@as(u32, 0xFFF);
-        const offset = physical_address & 0xFFF;
-        const bytes = fb.pitch_pixels * fb.fb_height + offset;
-        const num_pages: u32 = (bytes + 0xFFF) / 0x1000;
+        const num_pages: u32 = @intCast((bytes + 0xFFF) / 0x1000);
         for (0..num_pages) |i| {
             const n: u32 = @intCast(i);
             try self.addMapping((linear_frame_buffer_virtual_address >> 12) + n, (physical_base >> 12) + n, allocator);

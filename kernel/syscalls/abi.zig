@@ -10,6 +10,7 @@ pub const get_proc_uptime = 12;
 pub const sleep = 13;
 pub const exit = 40;
 pub const map_fb = 42;
+pub const framebuffer_info = 43;
 pub const brk = 45;
 pub const map_buffer = 46;
 
@@ -25,6 +26,7 @@ pub const ENOENT: i32 = 2;
 pub const EBADF: i32 = 9;
 pub const ENOMEM: i32 = 12;
 pub const EFAULT: i32 = 14;
+pub const ENODEV: i32 = 19;
 pub const EISDIR: i32 = 21;
 pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;

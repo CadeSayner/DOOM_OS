@@ -135,6 +135,9 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
     wad.addArg("doom1.wad");
     const initrd_files = b.addWriteFiles();
     _ = initrd_files.addCopyFile(wad.captureStdOut(.{}), "doom1.wad");
+    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/font8x8.bin"), "font8x8.bin");
+    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/terminal8x16.bin"), "terminal8x16.bin");
+    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/terminal-font.OFL.txt"), "terminal-font.OFL.txt");
     const make_initrd = b.addSystemCommand(&.{ "tar", "-cf" });
     const initrd = make_initrd.addOutputFileArg("init_rd.tar");
     make_initrd.addArg("-C");
@@ -145,6 +148,9 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(entry.exe.getEmittedBin(), .bin, entry.filename).step);
     }
     make_initrd.addArg("doom1.wad");
+    make_initrd.addArg("font8x8.bin");
+    make_initrd.addArg("terminal8x16.bin");
+    make_initrd.addArg("terminal-font.OFL.txt");
     b.getInstallStep().dependOn(&b.addInstallFileWithDir(initrd, .bin, "init_rd.tar").step);
 
     return initrd;

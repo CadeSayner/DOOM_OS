@@ -100,17 +100,21 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 }
 
 fn startInitialProcess() !void {
-    const client_process = Process.elf32_parse_file("client.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "client.elf", @errorName(err) });
-        return err;
-    };
-    const server_process = Process.elf32_parse_file("server.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "server.elf", @errorName(err) });
+    // const client_process = Process.elf32_parse_file("client.elf", Context.ctx.allocator) catch |err| {
+    //     std.log.err("Cannot start {s}: {s}", .{ "client.elf", @errorName(err) });
+    //     return err;
+    // };
+    // const server_process = Process.elf32_parse_file("server.elf", Context.ctx.allocator) catch |err| {
+    //     std.log.err("Cannot start {s}: {s}", .{ "server.elf", @errorName(err) });
+    //     return err;
+    // };
+
+    const gfx_process = Process.elf32_parse_file("gfx_test.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "gfx_test.elf", @errorName(err) });
         return err;
     };
 
-    try Context.ctx.scheduler.addProcess(client_process);
-    try Context.ctx.scheduler.addProcess(server_process);
+    try Context.ctx.scheduler.addProcess(gfx_process);
 
     Context.ctx.scheduler.schedule();
 }

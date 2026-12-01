@@ -19,7 +19,21 @@ const color8_light_magenta = 13;
 const color8_yellow = 14;
 const color8_white = 15;
 
-pub const LinearFrameBuffer = struct { fb_width: u32, fb_height: u32, pitch_pixels: u32, fb_linear_address: u64 };
+pub const LinearFrameBuffer = struct {
+    fb_width: u32,
+    fb_height: u32,
+    pitch_pixels: u32,
+    fb_linear_address: u64,
+    available: bool,
+    bpp: u8,
+    framebuffer_type: u8,
+    red_position: u8,
+    red_mask_size: u8,
+    green_position: u8,
+    green_mask_size: u8,
+    blue_position: u8,
+    blue_mask_size: u8,
+};
 
 var linear_framebuffer: ?LinearFrameBuffer = null;
 
@@ -29,6 +43,15 @@ pub fn init(multiboot_info: *MultibootInfo) void {
         .fb_height = multiboot_info.framebuffer_height,
         .pitch_pixels = multiboot_info.framebuffer_pitch,
         .fb_linear_address = multiboot_info.framebuffer_addr,
+        .available = multiboot_info.flags & (1 << 12) != 0,
+        .bpp = multiboot_info.framebuffer_bpp,
+        .framebuffer_type = multiboot_info.framebuffer_type,
+        .red_position = multiboot_info.framebuffer_color.rgb.red_position,
+        .red_mask_size = multiboot_info.framebuffer_color.rgb.red_mask_size,
+        .green_position = multiboot_info.framebuffer_color.rgb.green_position,
+        .green_mask_size = multiboot_info.framebuffer_color.rgb.green_mask_size,
+        .blue_position = multiboot_info.framebuffer_color.rgb.blue_position,
+        .blue_mask_size = multiboot_info.framebuffer_color.rgb.blue_mask_size,
     };
 }
 

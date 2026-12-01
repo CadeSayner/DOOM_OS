@@ -12,8 +12,8 @@ longer builds the 21 grid variants. Existing files in `zig-out` are not
 automatically removed when a build target disappears; `zig build clean`
 removes the build output, cache, and `DOOMOS.iso`.
 
-The kernel currently starts `client.elf` and `server.elf`. The build accepts
-`-Dprogram`, but the current startup code does not use it.
+The kernel currently starts `gfx_test.elf`. The build accepts `-Dprogram`,
+but the current startup code does not use it.
 `zig build iso` creates `DOOMOS.iso`; `zig build run` builds it and starts
 QEMU, and `zig build debug` starts QEMU paused for GDB.
 Both QEMU commands provide 896 MiB of RAM. The frame allocator uses only
@@ -26,16 +26,28 @@ underscores. A directory cannot contain both entry files. Zig programs export
 a C-callable `main` returning `c_int`, as in `hello/main.zig`. The startup
 code supplies a placeholder `argv[0]` rather than command-line arguments.
 
-For a simple socket example, run `zig build run`. The kernel starts the
-client and server; the client waits for the server, sends a message and closes
-its connection. Both log to the serial console, and the server reads until EOF.
+The socket client and server are built into the initrd but are not currently
+started by the kernel. When started together, the client waits for the server,
+sends a message and closes its connection; the server reads until EOF.
 
 ## Graphics library
 
-`userspace/gfxlib/root.zig` is an empty Zig framebuffer library ready for
-implementation. The build produces `zig-out/lib/libgfxlib.a` and makes the
+The build produces `zig-out/lib/libgfxlib.a` and makes the
 module available as `@import("gfxlib")` to Zig user programs and the
 window-manager client. The module can import `doom_os`; it has no C API.
+The initrd includes `font8x8.bin`, a 1,024-byte raw bitmap font (128 ASCII
+glyphs, eight rows per glyph, most-significant bit first). It is converted
+from Daniel Hepper's public-domain
+[font8x8_basic](https://github.com/dhepper/font8x8), based on the public-domain
+IBM VGA font.
+
+The initrd also includes `terminal8x16.bin`, a 2,048-byte font containing
+printable ASCII glyphs and blank control slots. It is an 8×16 ASCII subset
+converted from [Terminus Font](https://terminus-font.sourceforge.net/) 4.49,
+copyright Dimitar Toshkov Zhekov, under the SIL Open Font License 1.1.
+The accompanying `terminal-font.OFL.txt` contains the copyright and license.
+`gfx_test` reads this font and draws text over its test pattern. BitmapFont
+stores each row most-significant bit first, with rows padded to whole bytes.
 
 ## Window-manager libraries
 
@@ -161,6 +173,19 @@ slices for paths, and error unions for syscalls that can report errors.
 `writeAll` remains available with its existing `error.WriteFailed` interface.
 The kernel's `execve` currently starts another process and returns; it does not
 replace the caller and ignores `argv` and `envp`.
+
+### Framebuffer
+
+`try doom_os.mapLinearFramebuffer()` returns a writable `[]volatile u32` of
+32-bit direct-RGB pixels, including any padding at the end of each row. It
+returns an error for other framebuffer formats. `try doom_os.framebufferInfo()`
+reports the actual width, height, pitch in bytes, bit depth, framebuffer type
+(Multiboot type 1 is direct RGB), and RGB channel positions and mask sizes.
+The RGB channel fields are meaningful only for direct-RGB framebuffers.
+Index a pixel at `(y * (info.pitch_bytes / 4)) + x`, not `y * width + x`.
+The framebuffer is device memory and must not be freed. The older `framebuffer`
+pointer wrapper and C `map_linear_framebuffer()` remain available; C code can
+get the same metadata with `get_framebuffer_info()` in `sysmem.h`.
 
 ### Sharing a buffer
 
