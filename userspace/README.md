@@ -13,8 +13,8 @@ longer builds the 21 grid variants. Existing files in `zig-out` are not
 automatically removed when a build target disappears; `zig build clean`
 removes the build output, cache, and `DOOMOS.iso`.
 
-The kernel currently starts `gfx_test.elf`. The build accepts `-Dprogram`,
-but the current startup code does not use it.
+The kernel currently starts `wm_server.elf` and `wm_client_example.elf`. The
+build accepts `-Dprogram`, but the current startup code does not use it.
 `zig build iso` creates `DOOMOS.iso`; `zig build run` builds it and starts
 QEMU, and `zig build debug` starts QEMU paused for GDB.
 Both QEMU commands provide 896 MiB of RAM. The frame allocator uses only
@@ -52,24 +52,23 @@ stores each row most-significant bit first, with rows padded to whole bytes.
 
 ## Window-manager libraries
 
-The build is prepared for these files, but no window-manager functionality is
-implemented yet:
+The window-manager protocol and initial client/server implementation live in:
 
 ```
 userspace/wm_proto/root.zig          shared protocol entry point
-userspace/wm_proto/common.zig        suggestions for common message types
-userspace/wm_proto/requests.zig      suggestions for client-to-server messages
-userspace/wm_proto/events.zig        suggestions for replies and server events
-userspace/wm_proto/include/*.h       corresponding C types
+userspace/wm_proto/common.zig        shared message header and byte helpers
+userspace/wm_proto/requests.zig      client-to-server messages and request kinds
+userspace/wm_proto/events.zig        server-to-client messages and event kinds
 userspace/wm_client/root.zig         client implementation and exports
 userspace/wm_client/include/*.h      C client API
 userspace/wm_server/main.zig        server program
 ```
 
-The protocol files currently contain suggestions only. Add the definitions
-and export them from `wm_proto/root.zig` when ready. The client and server
-should both use this module; transport and message handling belong in the
-client and server, not in the shared type definitions.
+The client sends a header followed by the request payload. On the 32-bit
+little-endian x86 target, the header contains a 16-bit kind, a zeroed 16-bit
+reserved field, and a 32-bit payload length. Request and event kinds are
+separate enums; each request payload declares its request kind. The server
+currently logs create-window requests but does not yet create windows.
 
 When `wm_proto/root.zig` exists, Zig user programs and the client can import
 it as `@import("wm_proto")`. It is a Zig module, not a separate binary library:
@@ -79,8 +78,7 @@ module as `@import("wm_client")`; C user programs automatically link the
 archive. The client can import `doom_os` and, when present, `wm_proto`.
 Header files in the two `include` directories are made available to user
 programs and installed in `zig-out/include/`. Create `wm_server/main.zig` and
-the normal program discovery adds `wm_server.elf` to the initrd. The kernel
-does not automatically start it.
+the normal program discovery adds `wm_server.elf` to the initrd.
 
 For example, a client function can be declared `pub export fn` in Zig and
 declared with a matching prototype in a C header. A Zig consumer can import

@@ -15,5 +15,7 @@ export fn createClient(wm_addr: [*:0]const u8) WmClient {
 
 export fn sendCreateWindowMessage(client: WmClient, msg: WmProto.Requests.CreateWindow) void {
     const client_ptr = @as(*Client, @ptrCast(client.handle orelse return));
-    client_ptr.sendRequest(msg) catch {};
+    client_ptr.sendRequest(WmProto.Requests.CreateWindow, msg) catch |err| {
+        std.log.err("Failed to send create window request: {s}", .{@errorName(err)});
+    };
 }

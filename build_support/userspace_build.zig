@@ -39,11 +39,10 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         client.root_module.addImport("doom_os", user_os);
         client.root_module.addImport("gfxlib", gfxlib.root_module);
         client.root_module.addIncludePath(b.path("userspace/libc/include"));
-        client.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
         client.root_module.addIncludePath(b.path("userspace/wm_client/include"));
         b.installArtifact(client);
     }
-    for ([_][]const u8{ "userspace/libc/include", "userspace/wm_proto/include", "userspace/wm_client/include" }) |include_dir| {
+    for ([_][]const u8{ "userspace/libc/include", "userspace/wm_client/include" }) |include_dir| {
         const headers = b.addInstallDirectory(.{
             .source_dir = b.path(include_dir),
             .install_dir = .header,
@@ -113,7 +112,6 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         }
         const is_zig = std.mem.endsWith(u8, source, ".zig");
         const user_exe = addUserProgram(b, name, user_target, user_optimize, crt0, libc, user_os, if (is_zig) source else null);
-        user_exe.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
         user_exe.root_module.addIncludePath(b.path("userspace/wm_client/include"));
         if (is_zig) {
             user_exe.root_module.addImport("gfxlib", gfxlib.root_module);

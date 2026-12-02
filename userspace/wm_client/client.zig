@@ -1,7 +1,7 @@
 const WMProtocol = @import("wm_proto");
 const Header = WMProtocol.Common.Header;
-const Kind = WMProtocol.Common.Kind;
 const Events = WMProtocol.Events;
+const Requests = WMProtocol.Requests;
 const Socket = @import("doom_os").Socket;
 const std = @import("std");
 
@@ -14,44 +14,32 @@ pub const Client = struct {
     pub fn create(allocator: std.mem.Allocator, wm_addr: []const u8) !*Client {
         const client = try allocator.create(Client);
         client.wm_addr = wm_addr;
-        client.socket = .{};
-        client.socket.connect(wm_addr);
+        client.socket = try Socket.init();
+        try client.socket.connect(wm_addr);
         return client;
     }
 
     pub fn deinit(self: *Client, allocator: std.mem.Allocator) void {
-        try self.socket.close();
-        allocator.destroy(self) catch {};
+        self.socket.close() catch {};
+        allocator.destroy(self);
     }
 
     pub fn sendRequest(self: *Client, comptime T: type, request: T) !void {
-        const bytes = WMProtocol.Common.toBytes(T, request);
-        try self.socket.writeAll(bytes);
+        const kind: Requests.Kind = T.kind;
+        const bytes = WMProtocol.Common.toBytes(T, &request);
+        try WMProtocol.Common.sendMessage(&self.socket, @intFromEnum(kind), bytes);
     }
 
+    // TODO make this more generic so that the client can eventually just poll the socket itself, like
+    // maybe it returns something else, like the terminal emulator needs to be able to deal with this shit on a case by case basis
+    // maybe leave this here for other consumers but at least for the terminal emulator a stronger lib is needed
     pub fn handleEvent(self: *Client, allocator: std.mem.Allocator) !void {
-        // read header bytes
-        var headerBytes: [@sizeOf(Header)]u8 = undefined;
-        const bytes_read = try self.socket.readFull(&headerBytes);
-        if (bytes_read < headerBytes.len) {
-            std.log.err("Socket hung up while reading header", .{});
-            return error.SocketHungUp;
-        }
-        const header = try WMProtocol.Common.fromBytes(Header, headerBytes);
+        const msg = try WMProtocol.Common.receiveMessage(&self.socket, allocator);
+        defer allocator.free(msg.payload);
 
-        // read payload bytes
-        const payload_bytes: []u8 = allocator.alloc(u8, header.payload_length);
-        const payload_bytes_read = try self.socket.readFull(payload_bytes);
-        if (payload_bytes_read < payload_bytes.len) {
-            std.log.err("Socket hung up while reading message paylod", .{});
-        }
-
-        // switch on kind and dispatch handlers
-        switch (@as(Kind, @enumFromInt(header.kind))) {
+        switch (std.enums.fromInt(Events.Kind, msg.header.kind) orelse return error.UnsupportedEvent) {
             .Resize => {
-                // handle create window
-                const message = WMProtocol.Common.fromBytes(Events.Resize, payload_bytes);
-                // we will actually call the handler for this specific message
+                const message = try WMProtocol.Common.fromBytes(Events.Resize, msg.payload);
                 _ = message;
             },
         }

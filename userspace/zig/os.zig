@@ -113,7 +113,7 @@ pub const PollFd = extern struct {
 };
 
 /// null waits indefinitely; zero checks without waiting.
-pub fn poll(fds: []PollFd, timeout_ms: ?u31) Error!usize {
+pub fn poll(fds: []PollFd, timeout_ms: ?u32) Error!usize {
     const timeout: c_int = if (timeout_ms) |ms| @intCast(ms) else -1;
     const result = c.poll(fds.ptr, fds.len, timeout);
     if (result < 0) return errnoError(c.errno);

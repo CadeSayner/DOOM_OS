@@ -108,14 +108,18 @@ fn startInitialProcess() !void {
     //     std.log.err("Cannot start {s}: {s}", .{ "server.elf", @errorName(err) });
     //     return err;
     // };
-
-    const gfx_process = Process.elf32_parse_file("gfx_test.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "gfx_test.elf", @errorName(err) });
+    const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "wm_server.elf", @errorName(err) });
         return err;
     };
 
-    try Context.ctx.scheduler.addProcess(gfx_process);
+    const wm_client = Process.elf32_parse_file("wm_client_example.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "wm_client_example.elf", @errorName(err) });
+        return err;
+    };
 
+    try Context.ctx.scheduler.addProcess(wm_server);
+    try Context.ctx.scheduler.addProcess(wm_client);
     Context.ctx.scheduler.schedule();
 }
 
