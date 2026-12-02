@@ -94,7 +94,7 @@ pub const WMServer = struct {
         defer allocator.free(msg.payload);
 
         const kind = std.enums.fromInt(Requests.Kind, msg.header.kind) orelse return error.UnsupportedRequest;
-        try self.window_manager.handleMessage(msg.payload, kind, allocator);
+        try self.window_manager.handleMessage(msg.payload, kind, allocator, socket);
     }
 
     fn getListener() !Socket {
