@@ -5,6 +5,7 @@ const Surface = gfx.Surface;
 const Color = gfx.Color;
 const Rect = gfx.Rect;
 const Bmp32Bit = gfx.TopDownBmp32;
+const Image = gfx.Image;
 
 pub const std_options: std.Options = .{
     .log_level = .debug,
@@ -61,7 +62,7 @@ fn run() !void {
     const buffer = try os.mapLinearFramebuffer();
     const fb_info = try os.framebufferInfo();
 
-    var image = try Bmp32Bit.loadTopDown32BitBmp(os.allocator, "output_topdown.bmp");
+    var image = try Image.load(os.allocator, "output_topdown.bmp");
     const image_surface = try image.surface(os.allocator);
 
     var main_surface: Surface = .{
@@ -85,7 +86,7 @@ fn run() !void {
     font.drawText(&main_surface, 96, 120, "Hello from userspace!", palette.solar_amber, null);
     log.info("Loaded font and drew text.", .{});
 
-    main_surface.blit(200, 100, &image_surface, null);
+    main_surface.blit(400, 100, &image_surface, null);
 }
 
 export fn main() c_int {

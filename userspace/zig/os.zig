@@ -1,6 +1,8 @@
 //! zig interfaces to the DOOM_OS user space abi...
 const std = @import("std");
 
+pub const Path = @import("path.zig");
+
 extern fn malloc(size: usize) ?*anyopaque;
 extern fn free(ptr: ?*anyopaque) void;
 
