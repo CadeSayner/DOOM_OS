@@ -2,6 +2,7 @@
 const std = @import("std");
 
 pub const Path = @import("path.zig");
+pub const Socket = @import("socket.zig").Socket;
 
 extern fn malloc(size: usize) ?*anyopaque;
 extern fn free(ptr: ?*anyopaque) void;

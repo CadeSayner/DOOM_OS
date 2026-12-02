@@ -56,12 +56,20 @@ The build is prepared for these files, but no window-manager functionality is
 implemented yet:
 
 ```
-userspace/wm_proto/root.zig          shared Zig types
+userspace/wm_proto/root.zig          shared protocol entry point
+userspace/wm_proto/common.zig        suggestions for common message types
+userspace/wm_proto/requests.zig      suggestions for client-to-server messages
+userspace/wm_proto/events.zig        suggestions for replies and server events
 userspace/wm_proto/include/*.h       corresponding C types
 userspace/wm_client/root.zig         client implementation and exports
 userspace/wm_client/include/*.h      C client API
 userspace/wm_server/main.zig        server program
 ```
+
+The protocol files currently contain suggestions only. Add the definitions
+and export them from `wm_proto/root.zig` when ready. The client and server
+should both use this module; transport and message handling belong in the
+client and server, not in the shared type definitions.
 
 When `wm_proto/root.zig` exists, Zig user programs and the client can import
 it as `@import("wm_proto")`. It is a Zig module, not a separate binary library:
@@ -142,6 +150,23 @@ strings, not `sockaddr` structures. The kernel requires `listen` before
 drained, peer closure produces EOF. Writes block when the buffer is full and
 fail with `EPIPE` if the peer has closed its reading end. A write interrupted
 after transferring some bytes returns the partial count.
+
+Zig programs can use `doom_os.Socket` instead of handling descriptors directly:
+
+```zig
+var socket = try doom_os.Socket.init();
+try socket.connect("socket-demo");
+try socket.writeAll("hello");
+try socket.close();
+```
+
+For a server, call `listen()`, then `bind(address)`, and `accept()` to get a
+separate connected `Socket`. Both sockets must be closed. `read()` and `write()`
+may transfer fewer bytes than requested; `readFull()` reads until the buffer
+is full or EOF, and `writeAll()` loops until complete or returns
+`error.WriteFailed`. Socket values own their descriptors and must not be
+copied; after `close()` succeeds, the value is invalid. The lower-level
+descriptor functions remain available for polling and other uses.
 
 Synchronization assumes the current single-CPU scheduler and process-local
 descriptors; it is not an SMP or shared-descriptor implementation.

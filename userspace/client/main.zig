@@ -3,12 +3,12 @@ const os = @import("doom_os");
 
 fn run() !void {
     try os.writeAll(1, "[client] Creating socket...\n");
-    const socket = try os.socket();
+    var socket = try os.Socket.init();
     try os.writeAll(1, "[client] Waiting for the server...\n");
     try os.sleep(1000);
     var attempts: u8 = 0;
     while (true) {
-        os.connect(socket, "socket-demo") catch |err| {
+        socket.connect("socket-demo") catch |err| {
             if (err != error.ConnectionRefused or attempts == 100) return err;
             attempts += 1;
             try os.sleep(50);
@@ -18,11 +18,11 @@ fn run() !void {
     }
     try os.writeAll(1, "[client] Connected; sending message...\n");
     try os.sleep(1000);
-    try os.writeAll(socket, "Hello from the client!");
+    try socket.writeAll("Hello from the client!");
     try os.writeAll(1, "[client] Message sent; pausing before closing.\n");
     try os.sleep(1000);
     try os.writeAll(1, "[client] Closing socket.\n");
-    try os.close(socket);
+    try socket.close();
 }
 
 export fn main() c_int {
