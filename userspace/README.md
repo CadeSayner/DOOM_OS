@@ -4,8 +4,9 @@ Run `zig build` from the repository root. The root `build.zig` coordinates
 `kernel_build.zig` and `userspace_build.zig`; the latter builds the static Zig
 libc, Doom, user programs, and an initrd. Executables, `kernel.bin`, and the
 generated `init_rd.tar` go in `zig-out/bin/`, and `libdoomc.a` goes in
-`zig-out/lib/`. The initrd contains the programs and the existing `doom1.wad`;
-the original boot tar is not modified.
+`zig-out/lib/`. The initrd contains the programs, the existing `doom1.wad`,
+and the contents of `userspace/gfxlib/assets/` at its root, preserving
+subdirectories. The original boot tar is not modified.
 
 The build produces `doom.elf`, `doom-left.elf`, and `doom-right.elf`, but no
 longer builds the 21 grid variants. Existing files in `zig-out` are not
@@ -103,6 +104,24 @@ functions. It is a `std.mem.Allocator` backed by this project's `malloc`/`free`,
 including support for over-aligned allocations. Use `doom_os.writeAll(1, bytes)`
 for output; stdout and stderr go to the serial console. C programs can use the
 headers in `libc/include`.
+
+To send `std.log` messages to stdout, configure each Zig program's root file:
+
+```zig
+const std = @import("std");
+const os = @import("doom_os");
+
+pub const std_options: std.Options = .{
+    .log_level = .debug,
+    .logFn = os.logFn,
+};
+
+// std.log.info("Loaded {d} items", .{count});
+```
+
+The logger includes the level and, for `std.log.scoped`, the scope. It allocates
+each message, reports allocation failures on stdout, and exits if writing
+fails. The current kernel wraps each stdout write in its own info log.
 
 ## Syscalls and sockets
 

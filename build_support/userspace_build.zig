@@ -3,6 +3,7 @@ const support = @import("build_support.zig");
 
 pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.LazyPath {
     const user_optimize: std.builtin.OptimizeMode = .ReleaseFast;
+    const user_os = createUserOsModule(b, user_target, user_optimize);
     const gfxlib = b.addLibrary(.{
         .name = "gfxlib",
         .root_module = b.createModule(.{
@@ -13,7 +14,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
             .stack_protector = false,
         }),
     });
-    gfxlib.root_module.addImport("doom_os", createUserOsModule(b, user_target, user_optimize));
+    gfxlib.root_module.addImport("doom_os", user_os);
     b.installArtifact(gfxlib);
     const library_sources = b.run(&.{ "find", "userspace", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "-name", "root.zig" });
     const wm_proto = if (hasSource(library_sources, "userspace/wm_proto/root.zig")) b.createModule(.{
@@ -35,7 +36,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
     }) else null;
     if (wm_client) |client| {
         if (wm_proto) |proto| client.root_module.addImport("wm_proto", proto);
-        client.root_module.addImport("doom_os", createUserOsModule(b, user_target, user_optimize));
+        client.root_module.addImport("doom_os", user_os);
         client.root_module.addImport("gfxlib", gfxlib.root_module);
         client.root_module.addIncludePath(b.path("userspace/libc/include"));
         client.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
@@ -89,7 +90,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         .{ .name = "doom-right", .platform = "userspace/doom/doomgeneric_c-os-right.c" },
     };
     for (doom_variants) |variant| {
-        const doom = addUserProgram(b, variant.name, user_target, user_optimize, crt0, libc, null);
+        const doom = addUserProgram(b, variant.name, user_target, user_optimize, crt0, libc, user_os, null);
         doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
         doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
         doom.root_module.addCSourceFile(.{ .file = b.path(variant.platform), .flags = user_c_flags });
@@ -111,7 +112,7 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
                 std.debug.panic("Duplicate user program: {s}", .{filename});
         }
         const is_zig = std.mem.endsWith(u8, source, ".zig");
-        const user_exe = addUserProgram(b, name, user_target, user_optimize, crt0, libc, if (is_zig) source else null);
+        const user_exe = addUserProgram(b, name, user_target, user_optimize, crt0, libc, user_os, if (is_zig) source else null);
         user_exe.root_module.addIncludePath(b.path("userspace/wm_proto/include"));
         user_exe.root_module.addIncludePath(b.path("userspace/wm_client/include"));
         if (is_zig) {
@@ -135,22 +136,16 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
     wad.addArg("doom1.wad");
     const initrd_files = b.addWriteFiles();
     _ = initrd_files.addCopyFile(wad.captureStdOut(.{}), "doom1.wad");
-    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/font8x8.bin"), "font8x8.bin");
-    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/terminal8x16.bin"), "terminal8x16.bin");
-    _ = initrd_files.addCopyFile(b.path("userspace/gfxlib/terminal-font.OFL.txt"), "terminal-font.OFL.txt");
-    const make_initrd = b.addSystemCommand(&.{ "tar", "-cf" });
+    _ = initrd_files.addCopyDirectory(b.path("userspace/gfxlib/assets"), "", .{});
+    const make_initrd = b.addSystemCommand(&.{ "tar", "--transform=s,^\\./,,", "-cf" });
     const initrd = make_initrd.addOutputFileArg("init_rd.tar");
     make_initrd.addArg("-C");
     make_initrd.addDirectoryArg(initrd_files.getDirectory());
     for (programs.items) |entry| {
         _ = initrd_files.addCopyFile(entry.exe.getEmittedBin(), entry.filename);
-        make_initrd.addArg(entry.filename);
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(entry.exe.getEmittedBin(), .bin, entry.filename).step);
     }
-    make_initrd.addArg("doom1.wad");
-    make_initrd.addArg("font8x8.bin");
-    make_initrd.addArg("terminal8x16.bin");
-    make_initrd.addArg("terminal-font.OFL.txt");
+    make_initrd.addArg(".");
     b.getInstallStep().dependOn(&b.addInstallFileWithDir(initrd, .bin, "init_rd.tar").step);
 
     return initrd;
@@ -176,6 +171,7 @@ fn addUserProgram(
     optimize: std.builtin.OptimizeMode,
     crt0: std.Build.LazyPath,
     libc: *std.Build.Step.Compile,
+    user_os: *std.Build.Module,
     zig_source: ?[]const u8,
 ) *std.Build.Step.Compile {
     const module = b.createModule(.{
@@ -189,7 +185,7 @@ fn addUserProgram(
     module.addObjectFile(crt0);
     module.linkLibrary(libc);
     if (zig_source != null) {
-        module.addImport("doom_os", createUserOsModule(b, target, optimize));
+        module.addImport("doom_os", user_os);
     }
     const result = b.addExecutable(.{ .name = name, .root_module = module });
     result.entry = .{ .symbol_name = "_start" };

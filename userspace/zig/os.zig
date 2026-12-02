@@ -53,6 +53,7 @@ pub const Error = error{
     NotConnected,
     ConnectionRefused,
     Unexpected,
+    NameTooLong,
     UnsupportedFramebufferFormat,
 };
 
@@ -116,8 +117,15 @@ pub fn poll(fds: []PollFd, timeout_ms: ?u31) Error!usize {
     return @intCast(result);
 }
 
-pub fn open(path: [:0]const u8, flags: c_int) Error!Fd {
-    const fd = c.open(path.ptr, flags);
+pub fn open(path: []const u8, flags: c_int) Error!Fd {
+    var buf: [256:0]u8 = undefined;
+    if (path.len >= buf.len) return error.NameTooLong;
+
+    @memcpy(buf[0..path.len], path);
+    buf[path.len] = 0;
+
+    const zpath: [:0]const u8 = buf[0..path.len :0];
+    const fd = c.open(zpath.ptr, flags);
     if (fd < 0) return errnoError(c.errno);
     return fd;
 }
@@ -285,6 +293,21 @@ pub fn writeAll(fd: c_int, bytes: []const u8) error{WriteFailed}!void {
         if (n == 0) return error.WriteFailed;
         written += n;
     }
+}
+
+pub fn logFn(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    const prefix = if (scope == .default) ": " else "(" ++ @tagName(scope) ++ "): ";
+    const message = std.fmt.allocPrint(allocator, "[" ++ level.asText() ++ "]" ++ prefix ++ format ++ "\n", args) catch {
+        writeAll(1, "[logging failed: out of memory]\n") catch exit(1);
+        return;
+    };
+    defer allocator.free(message);
+    writeAll(1, message) catch exit(1);
 }
 
 /// The returned pixels include any row padding. Use framebufferInfo for the stride.

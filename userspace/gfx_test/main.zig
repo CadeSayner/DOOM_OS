@@ -3,7 +3,15 @@ const std = @import("std");
 const gfx = @import("gfxlib");
 const Surface = gfx.Surface;
 const Color = gfx.Color;
-const Rect  = gfx.Rect;
+const Rect = gfx.Rect;
+const Bmp32Bit = gfx.TopDownBmp32;
+
+pub const std_options: std.Options = .{
+    .log_level = .debug,
+    .logFn = os.logFn,
+};
+
+const log = std.log.scoped(.gfx_test);
 
 const palette = struct {
     const void_indigo: Color = 0x000D1117;
@@ -46,14 +54,15 @@ fn drawTestPattern(surf: *Surface) void {
 }
 
 fn reportError(err: anyerror) void {
-    var message: [128]u8 = undefined;
-    const text = std.fmt.bufPrint(&message, "[gfx_test] Error: {s}\n", .{@errorName(err)}) catch return;
-    os.writeAll(1, text) catch return;
+    log.err("Error: {s}", .{@errorName(err)});
 }
 
 fn run() !void {
     const buffer = try os.mapLinearFramebuffer();
     const fb_info = try os.framebufferInfo();
+
+    var image = try Bmp32Bit.loadTopDown32BitBmp(os.allocator, "output_topdown.bmp");
+    const image_surface = try image.surface(os.allocator);
 
     var main_surface: Surface = .{
         .height = fb_info.height,
@@ -74,7 +83,9 @@ fn run() !void {
     const font = gfx.BitmapFont.init(8, 16, &glyphs, 0, 128);
     font.drawText(&main_surface, 96, 100, "DOOM OS  |  8x16 BITMAP FONT", palette.cyber_cyan, null);
     font.drawText(&main_surface, 96, 120, "Hello from userspace!", palette.solar_amber, null);
-    try os.writeAll(1, "[gfx_test] Loaded font and drew text.\n");
+    log.info("Loaded font and drew text.", .{});
+
+    main_surface.blit(200, 100, &image_surface, null);
 }
 
 export fn main() c_int {
