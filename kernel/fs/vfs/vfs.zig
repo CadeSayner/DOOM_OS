@@ -6,6 +6,9 @@ const Ps2 = @import("../../drivers/ps2.zig");
 const CharacterDevice = @import("character_device.zig");
 const Ps2CharacterDevice = CharacterDevice.CharacterDevice(Ps2.KeyEvent);
 const Ps2CharacterDeviceFile = CharacterDevice.CharacterDeviceFile(Ps2.KeyEvent);
+const Ps2Mouse = @import("../../drivers/ps2_mouse.zig");
+const Ps2MouseCharacterDevice = CharacterDevice.CharacterDevice(Ps2Mouse.MouseEvent);
+const Ps2MouseCharacterDeviceFile = CharacterDevice.CharacterDeviceFile(Ps2Mouse.MouseEvent);
 const Socket = @import("../../ipc/socket/socket.zig").Socket;
 const Poll = @import("poll.zig");
 
@@ -44,6 +47,7 @@ pub const Inode = struct {
 
 pub const Device = union(enum) {
     ps2_event_char: *Ps2CharacterDevice,
+    mouse_event_char: *Ps2MouseCharacterDevice,
     tty: *void,
     null: void,
     zero: void,
@@ -59,11 +63,11 @@ pub const Dentry = struct {
 pub const File = struct {
     implementation: Implementation,
 
-    pub const Implementation = union(enum) 
-    { 
-        tty: void, 
-        tar: TarFile, 
+    pub const Implementation = union(enum) {
+        tty: void,
+        tar: TarFile,
         ps2_char_file: Ps2CharacterDeviceFile,
+        ps2_mouse_char_file: Ps2MouseCharacterDeviceFile,
         socket: *Socket,
     };
 
@@ -72,6 +76,7 @@ pub const File = struct {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.read(buffer),
             .ps2_char_file => |*char| if (buffer.len < @sizeOf(Ps2.KeyEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
+            .ps2_mouse_char_file => |*char| if (buffer.len < @sizeOf(Ps2Mouse.MouseEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
             .socket => |socket| socket.read(buffer),
         };
     }
@@ -81,6 +86,7 @@ pub const File = struct {
             .tty => Poll.ERR,
             .tar => events & (Poll.IN | Poll.OUT),
             .ps2_char_file => |*char| char.poll(events, table),
+            .ps2_mouse_char_file => |*char| char.poll(events, table),
             .socket => |socket| socket.poll(events, table),
         };
     }
@@ -90,6 +96,7 @@ pub const File = struct {
             .tty => error.NotImplemented,
             .tar => |*tar| tar.write(buffer),
             .ps2_char_file => error.NotImplemented,
+            .ps2_mouse_char_file => error.NotImplemented,
             .socket => |socket| socket.write(buffer),
         };
     }
@@ -105,6 +112,7 @@ pub const File = struct {
             .tar => |*tar| tar.seek(offset, whence),
             .ps2_char_file => error.NotImplemented,
             .socket => error.NotImplemented,
+            .ps2_mouse_char_file => error.NotImplemented,
         };
     }
 
@@ -114,14 +122,16 @@ pub const File = struct {
             .tty => error.NotImplemented,
             .ps2_char_file => |*char| {
                 char.close(allocator);
-            } ,
+            },
             .tar => |*tar| {
                 tar.close(allocator);
             },
             .socket => |socket| {
                 socket.close(allocator);
-            }
-            
+            },
+            .ps2_mouse_char_file => |*char| {
+                char.close(allocator);
+            },
         };
         allocator.destroy(self);
     }
@@ -219,6 +229,11 @@ pub const Vfs = struct {
                 return switch (device) {
                     .ps2_event_char => |ps2_device| blk: {
                         const f = try ps2_device.getDescriptor(allocator, flags);
+                        inode.addRef();
+                        break :blk f;
+                    },
+                    .mouse_event_char => |ps2_mouse_device| blk: {
+                        const f = try ps2_mouse_device.getDescriptor(allocator, flags);
                         inode.addRef();
                         break :blk f;
                     },

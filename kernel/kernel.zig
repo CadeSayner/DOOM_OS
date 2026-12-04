@@ -92,8 +92,17 @@ fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
     const kb_input_character_device = try allocator.create(CharacterDevice(Ps2.KeyEvent));
     kb_input_character_device.* = CharacterDevice(Ps2.KeyEvent).init(kb_input_device_inode);
     kb_input_device_inode.device = Device{ .ps2_event_char = kb_input_character_device };
+
     _ = try vfs.addInode("dev/input", kb_input_device_inode);
     try Ps2.subscribe(kb_input_character_device);
+
+    const mouse_input_device_inode = try vfs.createInode(Inode.Kind.device, 0, &.{});
+    const mouse_input_character_device = try allocator.create(CharacterDevice(Ps2Mouse.MouseEvent));
+    mouse_input_character_device.* = CharacterDevice(Ps2Mouse.MouseEvent).init(mouse_input_device_inode);
+    mouse_input_device_inode.device = Device{ .mouse_event_char = mouse_input_character_device };
+
+    _ = try vfs.addInode("dev/mouse", mouse_input_device_inode);
+    try Ps2Mouse.subscribe(mouse_input_character_device);
 
     std.log.info("Devices added to VFS", .{});
 }

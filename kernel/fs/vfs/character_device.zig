@@ -8,6 +8,7 @@ const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
 const WaitQueue = @import("../../sched/waiter.zig").WaitQueue;
 const Process = @import("../../proc/process.zig").Process;
 const Poll = @import("poll.zig");
+const PS2Mouse = @import("../../drivers/ps2_mouse.zig");
 
 extern fn irq_save() u32;
 extern fn irq_restore(flags: u32) void;
@@ -31,12 +32,12 @@ pub fn CharacterDevice(T: type) type {
         pub fn getDescriptor(self: *Self, allocator: std.mem.Allocator, flags: u32) !*File {
             const file = try allocator.create(File);
             file.* = .{
-                .implementation = .{
-                    .ps2_char_file = .{
-                        .char = self,
-                        .flags = flags,
-                    },
-                },
+                .implementation = if (T == Ps2.KeyEvent)
+                    .{ .ps2_char_file = .{ .char = self, .flags = flags } }
+                else if (T == PS2Mouse.MouseEvent)
+                    .{ .ps2_mouse_char_file = .{ .char = self, .flags = flags } }
+                else
+                    @compileError("CharacterDevice: no File variant for " ++ @typeName(T)),
             };
             return file;
         }
