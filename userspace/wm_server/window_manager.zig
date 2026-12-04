@@ -18,6 +18,13 @@ const titlebar_height: i32 = 24;
 const titlebar_color: u32 = 0x001F242D;
 const titlebar_border_color: u32 = 0x0030363D;
 const wallpaper_color: u32 = colors.blue;
+const taskbar_height: i32 = 48;
+const taskbar_color: u32 = 0x0018202A;
+const taskbar_border_color: u32 = 0x00434A56;
+const taskbar_button_color: u32 = 0x00303945;
+const taskbar_button_size: i32 = 40;
+const taskbar_button_padding: i32 = 4;
+const taskbar_button_x: i32 = 8;
 
 const close_button_padding: i32 = 4;
 const close_button_size: i32 = 16;
@@ -242,6 +249,15 @@ pub const WindowManager = struct {
 
         if (!left_pressed) return;
 
+        if (self.getTaskbarRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
+            if (self.getDoomButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
+                os.execve("doom.elf", null, null) catch |err| {
+                    std.log.err("Failed to launch Doom: {s}", .{@errorName(err)});
+                };
+            }
+            return;
+        }
+
         var index = self.windows.items.len;
         while (index > 0) {
             index -= 1;
@@ -259,6 +275,27 @@ pub const WindowManager = struct {
             }
             return;
         }
+    }
+
+    fn getTaskbarRect(self: *const WindowManager) Rect {
+        const height: i32 = @intCast(self.screen_size.height);
+        const bar_height = @min(taskbar_height, height);
+        return .{
+            .x = 0,
+            .y = height - bar_height,
+            .w = @intCast(self.screen_size.width),
+            .h = bar_height,
+        };
+    }
+
+    fn getDoomButtonRect(self: *const WindowManager) Rect {
+        const taskbar = self.getTaskbarRect();
+        return .{
+            .x = taskbar_button_x,
+            .y = taskbar.y + @divTrunc(taskbar.h - taskbar_button_size, 2),
+            .w = taskbar_button_size,
+            .h = taskbar_button_size,
+        };
     }
 
     fn closeWindowsForPid(self: *WindowManager, pid: u32) !void {
@@ -373,6 +410,7 @@ pub const WindowManager = struct {
                 }
                 self.renderTitleBar(window, dirty_rect);
             }
+            self.renderTaskbar(dirty_rect);
         }
 
         for (self.dirty_rects.items) |dirty_rect| {
@@ -420,6 +458,35 @@ pub const WindowManager = struct {
                 .h = visible_icon_rect.h,
             },
         );
+    }
+
+    fn renderTaskbar(self: *WindowManager, damage_rect: Rect) void {
+        const taskbar = self.getTaskbarRect().intersect(damage_rect) orelse return;
+        self.main_surface.fillRect(taskbar, taskbar_color);
+        self.main_surface.fillRect(.{
+            .x = taskbar.x,
+            .y = taskbar.y,
+            .w = taskbar.w,
+            .h = 1,
+        }, taskbar_border_color);
+
+        const button = self.getDoomButtonRect();
+        const visible_button = button.intersect(damage_rect) orelse return;
+        self.main_surface.fillRect(visible_button, taskbar_button_color);
+
+        const icon = Rect{
+            .x = button.x + taskbar_button_padding,
+            .y = button.y + taskbar_button_padding,
+            .w = button.w - taskbar_button_padding * 2,
+            .h = button.h - taskbar_button_padding * 2,
+        };
+        const visible_icon = icon.intersect(damage_rect) orelse return;
+        self.main_surface.fillRect(visible_icon, colors.red);
+
+        self.main_surface.fillRect(.{ .x = icon.x + 7, .y = icon.y + 5, .w = 4, .h = 22 }, colors.white);
+        self.main_surface.fillRect(.{ .x = icon.x + 11, .y = icon.y + 5, .w = 10, .h = 4 }, colors.white);
+        self.main_surface.fillRect(.{ .x = icon.x + 11, .y = icon.y + 23, .w = 10, .h = 4 }, colors.white);
+        self.main_surface.fillRect(.{ .x = icon.x + 19, .y = icon.y + 9, .w = 4, .h = 14 }, colors.white);
     }
 
     fn sendEvent(comptime T: type, request: T, socket: Socket) !void {

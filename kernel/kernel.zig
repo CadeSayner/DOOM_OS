@@ -120,13 +120,7 @@ fn startInitialProcess() !void {
         return err;
     };
 
-    const doom = Process.elf32_parse_file("doom.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "doom.elf", @errorName(err) });
-        return err;
-    };
-
     try Context.ctx.scheduler.addProcess(wm_server);
-    try Context.ctx.scheduler.addProcess(doom);
     Context.ctx.scheduler.schedule();
 }
 
