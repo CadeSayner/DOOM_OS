@@ -88,7 +88,7 @@ pub const WMServer = struct {
                         var removed_socket = client_sockets.orderedRemove(disconnected.items[n - 1]);
                         removed_socket.close() catch {};
 
-                        // when the socket is released we need to close the window that it opened because we dont need it anymore
+                        // TODO when the socket is released we need to close the window that it opened because we dont need it anymore
 
                     }
                 }

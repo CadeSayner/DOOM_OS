@@ -12,6 +12,19 @@ pub const Rect = struct {
     w: i32,
     h: i32,
 
+    pub fn containsPoint(self: Rect, px: i32, py: i32) bool {
+        if (self.w <= 0 or self.h <= 0) return false;
+
+        const x1: i64 = self.x;
+        const y1: i64 = self.y;
+        const x2: i64 = x1 + self.w;
+        const y2: i64 = y1 + self.h;
+        const x: i64 = px;
+        const y: i64 = py;
+
+        return x >= x1 and x < x2 and y >= y1 and y < y2;
+    }
+
     pub fn intersect(a: Rect, b: Rect) ?Rect {
         if (a.w <= 0 or a.h <= 0 or b.w <= 0 or b.h <= 0) return null;
 

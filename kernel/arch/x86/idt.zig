@@ -1,6 +1,7 @@
 const std = @import("std");
 const Port = @import("../../drivers/port.zig");
 const Ps2 = @import("../../drivers/ps2.zig");
+const Ps2Mouse = @import("../../drivers/ps2_mouse.zig");
 const Process = @import("../../proc/process.zig");
 const Timer = @import("../../drivers/timer.zig").Timer;
 
@@ -142,6 +143,7 @@ const irq_table: [16]?IrqFn = blk: {
     var table = [_]?IrqFn{null} ** 16;
     table[0] = &Timer.timer_handler;
     table[1] = &Ps2.kbdHandler;
+    table[12] = &Ps2Mouse.mouseHandler;
     break :blk table;
 };
 

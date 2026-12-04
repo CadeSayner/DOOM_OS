@@ -10,6 +10,12 @@ const Socket = os.Socket;
 const Size = WMProto.Common.Size;
 const Point = WMProto.Common.Point;
 const Image = Gfx.Image;
+const colors = Gfx.colors;
+
+const titlebar_height: i32 = 24;
+const titlebar_color: u32 = 0x001F242D;
+const titlebar_border_color: u32 = 0x0030363D;
+const wallpaper_color: u32 = colors.blue;
 
 const Window = struct {
     id: u32,
@@ -29,12 +35,34 @@ const Window = struct {
         };
     }
 
+    pub fn setZIndex(self: *Window, z_index: u32) void {
+        self.z_index = z_index;
+    }
+
     pub fn getGlobalCoordinateRect(self: *Window) Rect {
         return .{
             .w = @intCast(self.surface.width),
             .h = @intCast(self.surface.height),
             .x = self.position.x,
             .y = self.position.y,
+        };
+    }
+
+    pub fn getFrameRect(self: *const Window) Rect {
+        return .{
+            .x = self.position.x,
+            .y = self.position.y - titlebar_height,
+            .w = @intCast(self.surface.width),
+            .h = @as(i32, @intCast(self.surface.height)) + titlebar_height,
+        };
+    }
+
+    pub fn getTitlebarRect(self: *const Window) Rect {
+        return .{
+            .x = self.position.x,
+            .y = self.position.y - titlebar_height,
+            .w = @intCast(self.surface.width),
+            .h = titlebar_height,
         };
     }
     // surface init should actually allocate its own memory
@@ -56,13 +84,19 @@ pub const WindowManager = struct {
     dirty_rects: std.ArrayList(Rect) = .empty,
     next_window_id: u32 = 1,
     main_surface: Surface,
+    wall_paper: Rect,
 
     pub fn init() !WindowManager {
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
-        return .{
+        var window_manager = WindowManager{
             .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width),
+            .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) },
         };
+
+        // we start with the wallpaper as a dirty rect so that it gets drawn on the first frame
+        try window_manager.dirty_rects.append(os.allocator, window_manager.wall_paper);
+        return window_manager;
     }
 
     pub fn deinit(self: *WindowManager) void {
@@ -90,6 +124,7 @@ pub const WindowManager = struct {
         self.next_window_id += 1;
         sortWindows(&self.windows);
         const windowCreated: Events.WindowCreated = .{ .buffer_addr = vaddr, .buffer_len = message.size.area(), .window_id = window.id };
+        try self.dirty_rects.append(allocator, window.getFrameRect());
         try sendEvent(Events.WindowCreated, windowCreated, socket);
     }
 
@@ -117,6 +152,12 @@ pub const WindowManager = struct {
         // sort the windows just in case
         sortWindows(&self.windows);
         for (self.dirty_rects.items) |dirty_rect| {
+            // first deal with the wallpaper
+            const wallpaper_draw_rect = self.wall_paper.intersect(dirty_rect);
+            if(wallpaper_draw_rect) |draw_rect| {
+                self.main_surface.fillRect(draw_rect, wallpaper_color);
+            }
+
             for (self.windows.items) |*window| {
                 // const intersection_rect
                 const drawable_rect = window.getGlobalCoordinateRect().intersect(dirty_rect) orelse continue;
@@ -127,10 +168,20 @@ pub const WindowManager = struct {
                     .x = drawable_rect.x - window.position.x,
                     .y = drawable_rect.y - window.position.y,
                 };
-                self.main_surface.blit(window.position.x, window.position.y, &window.surface, drawable_rect_window_space);
+                self.renderWindow(window, drawable_rect_window_space);
+                self.renderTitleBar(window, dirty_rect);
             }
         }
         self.dirty_rects.clearRetainingCapacity();
+    }
+
+    fn renderWindow(self: *WindowManager, window: *Window, window_draw_rect: Rect) void {
+        self.main_surface.blit(window.position.x, window.position.y, &window.surface, window_draw_rect);
+    }
+
+    fn renderTitleBar(self: *WindowManager, window: *Window, damage_rect: Rect) void {
+        const title_bar_rect = window.getTitlebarRect().intersect(damage_rect) orelse return;
+        self.main_surface.fillRect(title_bar_rect, titlebar_color);
     }
 
     fn sendEvent(comptime T: type, request: T, socket: Socket) !void {
