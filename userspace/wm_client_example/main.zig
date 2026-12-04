@@ -53,6 +53,7 @@ export fn main() c_int {
         std.log.err("Failed to send create window request: {s}", .{@errorName(err)});
         return 1;
     };
+
     std.log.info("Connected to window manager and requested window", .{});
 
     var surface: ?Surface = null;
