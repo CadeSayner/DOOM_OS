@@ -214,6 +214,14 @@ pub fn sleep(ms: u32) Error!void {
     if (c.sys_sleep(ms) < 0) return errnoError(c.errno);
 }
 
+pub fn kill(pid: u32) Error!void {
+    const result = c.syscall(55, pid, 0, 0);
+    if (result < 0) {
+        c.errno = -result;
+        return errnoError(c.errno);
+    }
+}
+
 pub fn processUptime() u32 {
     return c.sys_get_proc_uptime();
 }

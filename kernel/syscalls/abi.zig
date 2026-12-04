@@ -13,6 +13,7 @@ pub const map_fb = 42;
 pub const framebuffer_info = 43;
 pub const brk = 45;
 pub const map_buffer = 46;
+pub const kill = 55;
 
 // socket syscalls 
 pub const socket = 50;

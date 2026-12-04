@@ -15,6 +15,17 @@ pub fn getpid(_: *InterruptRegisters) i32 {
     return @bitCast(proc.pid);
 }
 
+/// kill(pid: ebx): terminates another user process.
+pub fn kill(regs: *InterruptRegisters) i32 {
+    const caller = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
+    if (regs.ebx == caller.pid) return -Abi.EINVAL;
+
+    const target = Process.findProcess(regs.ebx) orelse return -Abi.ESRCH;
+    Context.ctx.scheduler.addProcessToReapQueue(target) catch return -Abi.ENOMEM;
+    target.status = .Terminated;
+    return 0;
+}
+
 /// exit(code: ebx): terminates the calling process, does not return.
 pub fn exit(regs: *InterruptRegisters) noreturn {
     const proc = Context.ctx.scheduler.executing_process orelse @panic("Exit syscall triggered with no calling process!");

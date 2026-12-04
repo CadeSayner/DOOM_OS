@@ -84,7 +84,7 @@ pub const WMServer = struct {
 
                     if (read == @sizeOf(MouseEvent)) {
                         const mouse_event = std.mem.bytesToValue(MouseEvent, mbuf);
-                        self.window_manager.handleMouseEvent(mouse_event);
+                        try self.window_manager.handleMouseEvent(mouse_event);
                     }
                 }
 

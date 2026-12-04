@@ -19,12 +19,27 @@ const titlebar_color: u32 = 0x001F242D;
 const titlebar_border_color: u32 = 0x0030363D;
 const wallpaper_color: u32 = colors.blue;
 
+const close_button_padding: i32 = 4;
+const close_button_size: i32 = 16;
+const close_icon_bitmap = [_][]const u8{
+    "XX.....XX",
+    "XX.....XX",
+    "..XX.XX..",
+    "...XXX...",
+    "....X....",
+    "...XXX...",
+    "..XX.XX..",
+    "XX.....XX",
+    "XX.....XX",
+};
+
 const Window = struct {
     id: u32,
     surface: Surface,
     owner_pid: u32,
     z_index: u32,
     position: Point,
+    is_focused: bool = true,
 
     pub fn init(allocator: std.mem.Allocator, id: u32, owner_pid: u32, size: Size, position: Point) !Window {
         const window_surface = try Surface.init(allocator, size.width, size.height, size.width);
@@ -67,6 +82,28 @@ const Window = struct {
             .h = titlebar_height,
         };
     }
+
+    pub fn getCloseButtonRect(self: *const Window) Rect {
+        const tb = self.getTitlebarRect();
+        if (tb.w <= 0 or tb.h <= 0) {
+            return .{ .x = tb.x, .y = tb.y, .w = 0, .h = 0 };
+        }
+
+        const btn_size = @min(close_button_size, @max(tb.h - close_button_padding * 2, 0));
+        const btn_w = @min(btn_size, tb.w);
+        const btn_h = @min(btn_size, tb.h);
+
+        const x1: i64 = @as(i64, tb.x) + @as(i64, tb.w) - @as(i64, close_button_padding) - @as(i64, btn_w);
+        const y1: i64 = @as(i64, tb.y) + @divFloor(@as(i64, tb.h) - @as(i64, btn_h), 2);
+
+        return .{
+            .x = @intCast(@max(x1, @as(i64, tb.x))),
+            .y = @intCast(@max(y1, @as(i64, tb.y))),
+            .w = btn_w,
+            .h = btn_h,
+        };
+    }
+
     // surface init should actually allocate its own memory
     pub fn deinit(self: *Window, allocator: std.mem.Allocator) void {
         self.surface.deinit(allocator);
@@ -81,15 +118,33 @@ fn sortWindows(windows: *std.ArrayList(Window)) void {
     std.mem.sort(Window, windows.items, {}, lessThanZ);
 }
 
+fn createCloseIconSurface(allocator: std.mem.Allocator) !Surface {
+    var surface = try Surface.init(allocator, close_icon_bitmap[0].len, close_icon_bitmap.len, close_icon_bitmap[0].len);
+    errdefer surface.deinit(allocator);
+
+    surface.clear(colors.red);
+    for (close_icon_bitmap, 0..) |row, y| {
+        for (row, 0..) |pixel, x| {
+            if (pixel == 'X') {
+                surface.putPixel(@intCast(x), @intCast(y), colors.white);
+            }
+        }
+    }
+
+    return surface;
+}
+
 pub const WindowManager = struct {
     windows: std.ArrayList(Window) = .empty,
     dirty_rects: std.ArrayList(Rect) = .empty,
     next_window_id: u32 = 1,
     main_surface: Surface,
     wallpaper_surface: Surface,
+    close_icon_surface: Surface,
     wall_paper: Rect,
     mouse_position: Point,
     screen_size: Size,
+    left_button_down: bool = false,
     // mouse_surface: Surface,
 
     pub fn init() !WindowManager {
@@ -97,10 +152,12 @@ pub const WindowManager = struct {
         defer wallpaper_image.deinit(os.allocator);
         var wallpaper_surface = try wallpaper_image.surface(os.allocator);
         errdefer wallpaper_surface.deinit(os.allocator);
+        var close_icon_surface = try createCloseIconSurface(os.allocator);
+        errdefer close_icon_surface.deinit(os.allocator);
 
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
-        var window_manager = WindowManager{ .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width), .wallpaper_surface = wallpaper_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
+        var window_manager = WindowManager{ .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width), .wallpaper_surface = wallpaper_surface, .close_icon_surface = close_icon_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
 
         // we start with the wallpaper as a dirty rect so that it gets drawn on the first frame
         try window_manager.dirty_rects.append(os.allocator, window_manager.wall_paper);
@@ -110,6 +167,7 @@ pub const WindowManager = struct {
     pub fn deinit(self: *WindowManager) void {
         self.main_surface.deinit(os.allocator);
         self.wallpaper_surface.deinit(os.allocator);
+        self.close_icon_surface.deinit(os.allocator);
     }
 
     pub fn handleMessage(self: *WindowManager, payload_bytes: []u8, kind: Requests.Kind, allocator: std.mem.Allocator, socket: Socket) !void {
@@ -131,8 +189,7 @@ pub const WindowManager = struct {
         _ = event;
     }
 
-    pub fn handleMouseEvent(self: *WindowManager, event: MouseEvent) void {
-        self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
+    pub fn handleMouseEvent(self: *WindowManager, event: MouseEvent) !void {
         const max_x: i32 = @intCast(self.screen_size.width - 1);
         const max_y: i32 = @intCast(self.screen_size.height - 1);
         if (event.absolute) {
@@ -146,7 +203,40 @@ pub const WindowManager = struct {
                 .y = std.math.clamp(self.mouse_position.y + event.dy, 0, max_y),
             };
         }
-        self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
+
+        const left_pressed = event.left and !self.left_button_down;
+        self.left_button_down = event.left;
+        if (left_pressed) {
+            var index = self.windows.items.len;
+            while (index > 0) {
+                index -= 1;
+                const window = self.windows.items[index];
+                if (!window.getCloseButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) continue;
+                try self.closeWindowsForPid(window.owner_pid);
+                break;
+            }
+        }
+    }
+
+    fn closeWindowsForPid(self: *WindowManager, pid: u32) !void {
+        for (self.windows.items) |window| {
+            if (window.owner_pid == pid) try self.dirty_rects.append(os.allocator, window.getFrameRect());
+        }
+
+        os.kill(pid) catch |err| switch (err) {
+            error.ProcessNotFound => std.log.info("Process {d} already exited; removing its windows", .{pid}),
+            else => return err,
+        };
+
+        var index: usize = 0;
+        while (index < self.windows.items.len) {
+            if (self.windows.items[index].owner_pid == pid) {
+                var removed_window = self.windows.orderedRemove(index);
+                removed_window.deinit(os.allocator);
+            } else {
+                index += 1;
+            }
+        }
     }
 
     fn handleCreateWindow(self: *WindowManager, message: Requests.CreateWindow, allocator: std.mem.Allocator, socket: Socket) !void {
@@ -205,20 +295,7 @@ pub const WindowManager = struct {
             }
         }
 
-        // draw the mouse last
-        self.renderMouse();
-
         self.dirty_rects.clearRetainingCapacity();
-    }
-
-    fn renderMouse(self: *WindowManager) void {
-        const mouse_rect: Rect = .{
-            .h = 10,
-            .w = 10,
-            .x = self.mouse_position.x,
-            .y = self.mouse_position.y,
-        };
-        self.main_surface.fillRect(mouse_rect, colors.green);
     }
 
     fn renderWindow(self: *WindowManager, window: *Window, window_draw_rect: Rect) void {
@@ -233,6 +310,32 @@ pub const WindowManager = struct {
     fn renderTitleBar(self: *WindowManager, window: *Window, damage_rect: Rect) void {
         const title_bar_rect = window.getTitlebarRect().intersect(damage_rect) orelse return;
         self.main_surface.fillRect(title_bar_rect, titlebar_color);
+
+        const close_button_rect = window.getCloseButtonRect();
+        const visible_close_button = close_button_rect.intersect(damage_rect) orelse return;
+        self.main_surface.fillRect(visible_close_button, colors.red);
+
+        const icon_width: i32 = @intCast(self.close_icon_surface.width);
+        const icon_height: i32 = @intCast(self.close_icon_surface.height);
+        const icon_rect: Rect = .{
+            .x = close_button_rect.x + @divTrunc(close_button_rect.w - icon_width, 2),
+            .y = close_button_rect.y + @divTrunc(close_button_rect.h - icon_height, 2),
+            .w = icon_width,
+            .h = icon_height,
+        };
+        const clipped_icon_rect = icon_rect.intersect(close_button_rect) orelse return;
+        const visible_icon_rect = clipped_icon_rect.intersect(damage_rect) orelse return;
+        self.main_surface.blit(
+            visible_icon_rect.x,
+            visible_icon_rect.y,
+            &self.close_icon_surface,
+            .{
+                .x = visible_icon_rect.x - icon_rect.x,
+                .y = visible_icon_rect.y - icon_rect.y,
+                .w = visible_icon_rect.w,
+                .h = visible_icon_rect.h,
+            },
+        );
     }
 
     fn sendEvent(comptime T: type, request: T, socket: Socket) !void {

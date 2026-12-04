@@ -122,6 +122,7 @@ const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
     table[Syscall.abi.poll] = &Syscall.poll.poll;
     table[Syscall.abi.lseek] = &Syscall.io.lseek;
     table[Syscall.abi.getpid] = &Syscall.proc.getpid;
+    table[Syscall.abi.kill] = &Syscall.proc.kill;
     table[Syscall.abi.execve] = &Syscall.proc.execve;
     table[Syscall.abi.get_proc_uptime] = &Syscall.proc.getProcUptime;
     table[Syscall.abi.sleep] = &Syscall.proc.sleep;
