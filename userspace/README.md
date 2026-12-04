@@ -26,6 +26,11 @@ The directory name becomes `<name>.elf`; use letters, digits, hyphens, and
 underscores. A directory cannot contain both entry files. Zig programs export
 a C-callable `main` returning `c_int`, as in `hello/main.zig`. The startup
 code supplies a placeholder `argv[0]` rather than command-line arguments.
+The taskbar launches Doom, Termy48, and Calculator from separate buttons.
+Taskbar entries are configured in `wm_server/window_manager.zig` with an
+executable name and an icon path. Put icons in `gfxlib/assets/` as 32-bit
+top-down BMPs; the userspace build packages that directory into the initrd.
+The calculator keypad supports mouse clicks as well as keyboard input.
 
 The socket client and server are built into the initrd but are not currently
 started by the kernel. When started together, the client waits for the server,

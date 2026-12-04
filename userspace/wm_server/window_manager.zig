@@ -25,6 +25,18 @@ const taskbar_button_color: u32 = 0x00303945;
 const taskbar_button_size: i32 = 40;
 const taskbar_button_padding: i32 = 4;
 const taskbar_button_x: i32 = 8;
+const taskbar_button_gap: i32 = 8;
+
+const TaskbarApp = struct {
+    executable: [:0]const u8,
+    icon_path: []const u8,
+};
+
+const taskbar_apps = [_]TaskbarApp{
+    .{ .executable = "doom.elf", .icon_path = "doom-icon.bmp" },
+    .{ .executable = "termy48.elf", .icon_path = "termy48-icon.bmp" },
+    .{ .executable = "calculator.elf", .icon_path = "calculator-icon.bmp" },
+};
 
 const close_button_padding: i32 = 4;
 const close_button_size: i32 = 16;
@@ -148,13 +160,13 @@ pub const WindowManager = struct {
     framebuffer_surface: Surface,
     wallpaper_surface: Surface,
     close_icon_surface: Surface,
+    taskbar_icons: [taskbar_apps.len]Surface,
     wall_paper: Rect,
     mouse_position: Point,
     screen_size: Size,
     left_button_down: bool = false,
     drag_window_id: ?u32 = null,
     drag_offset: Point = .{ .x = 0, .y = 0 },
-    // mouse_surface: Surface,
 
     pub fn init() !WindowManager {
         var wallpaper_image = try Image.load(os.allocator, "wallpaper_horizon.bmp");
@@ -163,13 +175,33 @@ pub const WindowManager = struct {
         errdefer wallpaper_surface.deinit(os.allocator);
         var close_icon_surface = try createCloseIconSurface(os.allocator);
         errdefer close_icon_surface.deinit(os.allocator);
+        var taskbar_icons: [taskbar_apps.len]Surface = undefined;
+        var loaded_taskbar_icons: usize = 0;
+        errdefer {
+            for (taskbar_icons[0..loaded_taskbar_icons]) |*icon| icon.deinit(os.allocator);
+        }
+        for (taskbar_apps, 0..) |app, index| {
+            var icon_image = try Image.load(os.allocator, app.icon_path);
+            defer icon_image.deinit(os.allocator);
+            taskbar_icons[index] = try icon_image.surface(os.allocator);
+            loaded_taskbar_icons += 1;
+        }
 
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
         var main_surface = try Surface.init(os.allocator, fb_info.width, fb_info.height, fb_info.width);
         errdefer main_surface.deinit(os.allocator);
         const framebuffer_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.pitch_bytes / @sizeOf(u32));
-        var window_manager = WindowManager{ .main_surface = main_surface, .framebuffer_surface = framebuffer_surface, .wallpaper_surface = wallpaper_surface, .close_icon_surface = close_icon_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
+        var window_manager = WindowManager{
+            .main_surface = main_surface,
+            .framebuffer_surface = framebuffer_surface,
+            .wallpaper_surface = wallpaper_surface,
+            .close_icon_surface = close_icon_surface,
+            .taskbar_icons = taskbar_icons,
+            .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) },
+            .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) },
+            .screen_size = .{ .height = fb_info.height, .width = fb_info.width },
+        };
 
         // we start with the wallpaper as a dirty rect so that it gets drawn on the first frame
         try window_manager.dirty_rects.append(os.allocator, window_manager.wall_paper);
@@ -181,6 +213,7 @@ pub const WindowManager = struct {
         self.framebuffer_surface.deinit(os.allocator);
         self.wallpaper_surface.deinit(os.allocator);
         self.close_icon_surface.deinit(os.allocator);
+        for (&self.taskbar_icons) |*icon| icon.deinit(os.allocator);
     }
 
     pub fn handleMessage(self: *WindowManager, payload_bytes: []u8, kind: Requests.Kind, allocator: std.mem.Allocator, socket: Socket) !void {
@@ -252,10 +285,12 @@ pub const WindowManager = struct {
         // we process actual click events
 
         if (self.getTaskbarRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
-            if (self.getDoomButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
-                os.execve("doom.elf", null, null) catch |err| {
-                    std.log.err("Failed to launch Doom: {s}", .{@errorName(err)});
+            for (taskbar_apps, 0..) |app, index| {
+                if (!self.getTaskbarButtonRect(index).containsPoint(self.mouse_position.x, self.mouse_position.y)) continue;
+                os.execve(app.executable, null, null) catch |err| {
+                    std.log.err("Failed to launch {s}: {s}", .{ app.executable, @errorName(err) });
                 };
+                break;
             }
             return;
         }
@@ -293,10 +328,10 @@ pub const WindowManager = struct {
         };
     }
 
-    fn getDoomButtonRect(self: *const WindowManager) Rect {
+    fn getTaskbarButtonRect(self: *const WindowManager, index: usize) Rect {
         const taskbar = self.getTaskbarRect();
         return .{
-            .x = taskbar_button_x,
+            .x = taskbar_button_x + @as(i32, @intCast(index)) * (taskbar_button_size + taskbar_button_gap),
             .y = taskbar.y + @divTrunc(taskbar.h - taskbar_button_size, 2),
             .w = taskbar_button_size,
             .h = taskbar_button_size,
@@ -475,23 +510,39 @@ pub const WindowManager = struct {
             .h = 1,
         }, taskbar_border_color);
 
-        const button = self.getDoomButtonRect();
-        const visible_button = button.intersect(damage_rect) orelse return;
-        self.main_surface.fillRect(visible_button, taskbar_button_color);
+        for (taskbar_apps, 0..) |_, index| {
+            const button = self.getTaskbarButtonRect(index);
+            const visible_button = button.intersect(damage_rect) orelse continue;
+            self.main_surface.fillRect(visible_button, taskbar_button_color);
 
-        const icon = Rect{
-            .x = button.x + taskbar_button_padding,
-            .y = button.y + taskbar_button_padding,
-            .w = button.w - taskbar_button_padding * 2,
-            .h = button.h - taskbar_button_padding * 2,
-        };
-        const visible_icon = icon.intersect(damage_rect) orelse return;
-        self.main_surface.fillRect(visible_icon, colors.red);
+            const icon = Rect{
+                .x = button.x + taskbar_button_padding,
+                .y = button.y + taskbar_button_padding,
+                .w = button.w - taskbar_button_padding * 2,
+                .h = button.h - taskbar_button_padding * 2,
+            };
+            if (icon.intersect(damage_rect) == null) continue;
+            drawTaskbarIcon(&self.main_surface, icon, &self.taskbar_icons[index]);
+        }
+    }
 
-        self.main_surface.fillRect(.{ .x = icon.x + 7, .y = icon.y + 5, .w = 4, .h = 22 }, colors.white);
-        self.main_surface.fillRect(.{ .x = icon.x + 11, .y = icon.y + 5, .w = 10, .h = 4 }, colors.white);
-        self.main_surface.fillRect(.{ .x = icon.x + 11, .y = icon.y + 23, .w = 10, .h = 4 }, colors.white);
-        self.main_surface.fillRect(.{ .x = icon.x + 19, .y = icon.y + 9, .w = 4, .h = 14 }, colors.white);
+    fn drawTaskbarIcon(destination: *Surface, rect: Rect, source: *const Surface) void {
+        if (source.width == 0 or source.height == 0) return;
+        const width: usize = @intCast(rect.w);
+        const height: usize = @intCast(rect.h);
+        for (0..height) |y| {
+            const source_y = y * source.height / height;
+            for (0..width) |x| {
+                const source_x = x * source.width / width;
+                const source_index = source_y * source.stride + source_x;
+                if (source_index >= source.pixels.len) continue;
+                destination.putPixel(
+                    rect.x + @as(i32, @intCast(x)),
+                    rect.y + @as(i32, @intCast(y)),
+                    source.pixels[source_index],
+                );
+            }
+        }
     }
 
     fn sendEvent(comptime T: type, request: T, socket: Socket) !void {
