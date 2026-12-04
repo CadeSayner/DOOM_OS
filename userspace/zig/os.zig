@@ -107,9 +107,12 @@ pub const KeyEvent = extern struct {
 pub const MouseEvent = extern struct {
     dx: i16 align(1),
     dy: i16 align(1),
+    x: u16 align(1),
+    y: u16 align(1),
     left: bool,
     right: bool,
     middle: bool,
+    absolute: bool,
 };
 
 pub const PollEvents = packed struct(u16) {

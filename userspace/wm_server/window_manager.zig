@@ -133,10 +133,19 @@ pub const WindowManager = struct {
 
     pub fn handleMouseEvent(self: *WindowManager, event: MouseEvent) void {
         self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
-        self.mouse_position = .{
-            .x = std.math.clamp(self.mouse_position.x + event.dx, 0,  self.screen_size.width),
-            .y = std.math.clamp(self.mouse_position.y + event.dy, 0,  self.screen_size.height),
-        };
+        const max_x: i32 = @intCast(self.screen_size.width - 1);
+        const max_y: i32 = @intCast(self.screen_size.height - 1);
+        if (event.absolute) {
+            self.mouse_position = .{
+                .x = @intCast(@as(u64, event.x) * self.screen_size.width / 0x1_0000),
+                .y = @intCast(@as(u64, event.y) * self.screen_size.height / 0x1_0000),
+            };
+        } else {
+            self.mouse_position = .{
+                .x = std.math.clamp(self.mouse_position.x + event.dx, 0, max_x),
+                .y = std.math.clamp(self.mouse_position.y + event.dy, 0, max_y),
+            };
+        }
         self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
     }
 

@@ -57,10 +57,9 @@ pub fn build(b: *std.Build) void {
         "-m",       "896M",
         "-boot",    "d",
         "-serial",  "stdio",
-        "-display", "gtk,show-cursor=off,grab-on-hover=on",
+        "-display", "gtk,show-cursor=off",
         "-monitor", "telnet:127.0.0.1:5555,server,nowait",
     });
-    run_qemu.setEnvironmentVariable("GDK_BACKEND", "x11"); // force X11 (XWayland) so relative mouse motion works
     run_qemu.step.dependOn(&make_iso.step);
 
     const run_step = b.step("run", "Build kernel, make ISO, boot in QEMU");
