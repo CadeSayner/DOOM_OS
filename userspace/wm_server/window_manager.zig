@@ -249,6 +249,8 @@ pub const WindowManager = struct {
 
         if (!left_pressed) return;
 
+        // we process actual click events
+
         if (self.getTaskbarRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
             if (self.getDoomButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
                 os.execve("doom.elf", null, null) catch |err| {
@@ -272,6 +274,9 @@ pub const WindowManager = struct {
                     .x = self.mouse_position.x - window.position.x,
                     .y = self.mouse_position.y - window.position.y,
                 };
+
+                const popped_window = self.windows.orderedRemove(index);
+                try self.windows.append(os.allocator, popped_window);
             }
             return;
         }
