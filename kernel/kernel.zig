@@ -17,6 +17,7 @@ const Context = @import("context.zig");
 const Timer = @import("drivers/timer.zig").Timer;
 const BuildOptions = @import("build_options");
 const Ps2 = @import("drivers/ps2.zig");
+const Ps2Mouse = @import("drivers/ps2_mouse.zig");
 
 pub const std_options: std.Options = .{
     .log_level = .debug,
@@ -35,6 +36,10 @@ export fn kmain(magic: u32, multiboot_info: *Grub.MultibootInfo) callconv(.c) vo
 
     Idt.init();
     std.log.info("IDT initialized", .{});
+
+    Ps2Mouse.init() catch |err| {
+        std.log.err("PS/2 mouse initialization failed: {s}", .{@errorName(err)});
+    };
 
     Vga.init(multiboot_info);
     std.log.info("VGA Driver initialized", .{});

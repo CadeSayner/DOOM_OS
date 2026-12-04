@@ -53,7 +53,14 @@ pub fn build(b: *std.Build) void {
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
     run_qemu.addArg("-cdrom");
     run_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
-    run_qemu.addArgs(&[_][]const u8{ "-m", "896M", "-boot", "d", "-serial", "stdio" });
+    run_qemu.addArgs(&[_][]const u8{
+        "-m",       "896M",
+        "-boot",    "d",
+        "-serial",  "stdio",
+        "-display", "gtk,show-cursor=off,grab-on-hover=on",
+        "-monitor", "telnet:127.0.0.1:5555,server,nowait",
+    });
+    run_qemu.setEnvironmentVariable("GDK_BACKEND", "x11"); // force X11 (XWayland) so relative mouse motion works
     run_qemu.step.dependOn(&make_iso.step);
 
     const run_step = b.step("run", "Build kernel, make ISO, boot in QEMU");

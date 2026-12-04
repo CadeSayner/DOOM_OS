@@ -19,7 +19,7 @@ pub const Image = struct {
                 return Image{
                     .implementation = .{ .Bmp32Bit = bmp },
                 };
-            }
+            },
         }
     }
 
@@ -27,5 +27,11 @@ pub const Image = struct {
         return switch (self.implementation) {
             .Bmp32Bit => self.implementation.Bmp32Bit.surface(allocator),
         };
+    }
+
+    pub fn deinit(self: *Image, allocator: std.mem.Allocator) void {
+        switch (self.implementation) {
+            .Bmp32Bit => |*bmp| bmp.deinit(allocator),
+        }
     }
 };

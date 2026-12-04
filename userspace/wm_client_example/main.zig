@@ -74,8 +74,7 @@ export fn main() c_int {
         }
 
         if (surface) |*surf| {
-            surf.fillRect(.{ .h = 400, .w = 400, .x = 0, .y = 0 }, colors.white);
-            surf.fillRect(box_rect, box_color);
+            surf.fillRect(.{ .h = 400, .w = 400, .x = 0, .y = 0 }, colors.black);
             client.sendRequest(Requests.Damage, .{
                 .point = .{ .x = 0, .y = 0 },
                 .size = .{ .width = 400, .height = 400 },

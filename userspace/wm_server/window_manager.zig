@@ -84,13 +84,20 @@ pub const WindowManager = struct {
     dirty_rects: std.ArrayList(Rect) = .empty,
     next_window_id: u32 = 1,
     main_surface: Surface,
+    wallpaper_surface: Surface,
     wall_paper: Rect,
 
     pub fn init() !WindowManager {
+        var wallpaper_image = try Image.load(os.allocator, "wallpaper_horizon.bmp");
+        defer wallpaper_image.deinit(os.allocator);
+        var wallpaper_surface = try wallpaper_image.surface(os.allocator);
+        errdefer wallpaper_surface.deinit(os.allocator);
+
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
         var window_manager = WindowManager{
             .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width),
+            .wallpaper_surface = wallpaper_surface,
             .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) },
         };
 
@@ -101,6 +108,7 @@ pub const WindowManager = struct {
 
     pub fn deinit(self: *WindowManager) void {
         self.main_surface.deinit(os.allocator);
+        self.wallpaper_surface.deinit(os.allocator);
     }
 
     pub fn handleMessage(self: *WindowManager, payload_bytes: []u8, kind: Requests.Kind, allocator: std.mem.Allocator, socket: Socket) !void {
@@ -154,8 +162,9 @@ pub const WindowManager = struct {
         for (self.dirty_rects.items) |dirty_rect| {
             // first deal with the wallpaper
             const wallpaper_draw_rect = self.wall_paper.intersect(dirty_rect);
-            if(wallpaper_draw_rect) |draw_rect| {
+            if (wallpaper_draw_rect) |draw_rect| {
                 self.main_surface.fillRect(draw_rect, wallpaper_color);
+                self.main_surface.blit(draw_rect.x, draw_rect.y, &self.wallpaper_surface, draw_rect);
             }
 
             for (self.windows.items) |*window| {
