@@ -7,6 +7,8 @@ const Requests = WMProtocol.Requests;
 const Socket = os.Socket;
 const PollList = std.ArrayList(os.PollFd);
 const ClientList = std.ArrayList(os.Socket);
+const KeyEvent = os.KeyEvent;
+const MouseEvent = os.MouseEvent;
 
 const max_concurrent_polls = 4096;
 const target_frame_rate = 60;
@@ -31,7 +33,10 @@ pub const WMServer = struct {
 
         // first we need to create the listening socket
         var listening_socket = try getListener();
-        defer listening_socket.close() catch {};
+        defer listening_socket.close() catch {}; // this is bad because if we crash we will never close the socket and it will be left in a bad state
+
+        const keyboard_file = try os.open("dev/input", 0);
+        const mouse_file = try os.open("dev/mouse", 0);
 
         var next_frame_tick: u32 = os.processUptime();
 
@@ -40,6 +45,10 @@ pub const WMServer = struct {
 
             // add the listening socket first
             try poll_fds.append(os.allocator, .{ .fd = listening_socket.fd, .events = .{ .readable = true } });
+
+            // then the keyboard and mouse input character device files
+            try poll_fds.append(os.allocator, .{ .fd = keyboard_file, .events = .{ .readable = true } });
+            try poll_fds.append(os.allocator, .{ .fd = mouse_file, .events = .{ .readable = true } });
 
             for (client_sockets.items) |client_socket| {
                 try poll_fds.append(os.allocator, .{ .fd = client_socket.fd, .events = .{ .readable = true } });
@@ -57,12 +66,34 @@ pub const WMServer = struct {
                     try client_sockets.append(os.allocator, new_client_socket);
                 }
 
-                if (poll_fds.items.len >= 1) {
+                if (poll_fds.items[1].revents.readable) {
+                    // read keyboard event
+                    const kbuf: []u8 = try os.allocator.alloc(u8, @sizeOf(KeyEvent));
+                    const read = try os.read(keyboard_file, kbuf);
+
+                    if (read == @sizeOf(KeyEvent)) {
+                        const key_event = std.mem.bytesToValue(KeyEvent, kbuf);
+                        // handle key_event
+                        self.window_manager.handleKeyEvent(key_event);
+                    }
+                }
+
+                if (poll_fds.items[2].revents.readable) {
+                    const mbuf: []u8 = try os.allocator.alloc(u8, @sizeOf(MouseEvent));
+                    const read = try os.read(mouse_file, mbuf);
+
+                    if (read == @sizeOf(MouseEvent)) {
+                        const mouse_event = std.mem.bytesToValue(MouseEvent, mbuf);
+                        self.window_manager.handleMouseEvent(mouse_event);
+                    }
+                }
+
+                if (poll_fds.items.len >= 3) {
                     // indices are collected in ascending order and removed after the loop
                     var disconnected = std.ArrayList(usize).empty;
                     defer disconnected.deinit(os.allocator);
 
-                    for (poll_fds.items[1..], 0..) |client_pfd, i| {
+                    for (poll_fds.items[3..], 0..) |client_pfd, i| {
                         if (client_pfd.revents.readable) {
                             // we read again potentially blocking but its fine lol
                             const client_socket = client_sockets.items[i];
@@ -84,7 +115,7 @@ pub const WMServer = struct {
 
                     // remove back to front so earlier indices stay valid
                     var n = disconnected.items.len;
-                    while (n > 0) : (n -= 1) {
+                    while (n > 2) : (n -= 1) {
                         var removed_socket = client_sockets.orderedRemove(disconnected.items[n - 1]);
                         removed_socket.close() catch {};
 

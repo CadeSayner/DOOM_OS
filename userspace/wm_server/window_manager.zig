@@ -11,6 +11,8 @@ const Size = WMProto.Common.Size;
 const Point = WMProto.Common.Point;
 const Image = Gfx.Image;
 const colors = Gfx.colors;
+const KeyEvent = os.KeyEvent;
+const MouseEvent = os.MouseEvent;
 
 const titlebar_height: i32 = 24;
 const titlebar_color: u32 = 0x001F242D;
@@ -86,6 +88,9 @@ pub const WindowManager = struct {
     main_surface: Surface,
     wallpaper_surface: Surface,
     wall_paper: Rect,
+    mouse_position: Point,
+    screen_size: Size,
+    // mouse_surface: Surface,
 
     pub fn init() !WindowManager {
         var wallpaper_image = try Image.load(os.allocator, "wallpaper_horizon.bmp");
@@ -95,11 +100,7 @@ pub const WindowManager = struct {
 
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
-        var window_manager = WindowManager{
-            .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width),
-            .wallpaper_surface = wallpaper_surface,
-            .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) },
-        };
+        var window_manager = WindowManager{ .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width), .wallpaper_surface = wallpaper_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
 
         // we start with the wallpaper as a dirty rect so that it gets drawn on the first frame
         try window_manager.dirty_rects.append(os.allocator, window_manager.wall_paper);
@@ -123,6 +124,20 @@ pub const WindowManager = struct {
                 try self.handleDamage(message, allocator);
             },
         }
+    }
+
+    pub fn handleKeyEvent(self: *WindowManager, event: KeyEvent) void {
+        _ = self;
+        _ = event;
+    }
+
+    pub fn handleMouseEvent(self: *WindowManager, event: MouseEvent) void {
+        self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
+        self.mouse_position = .{
+            .x = std.math.clamp(self.mouse_position.x + event.dx, 0,  self.screen_size.width),
+            .y = std.math.clamp(self.mouse_position.y + event.dy, 0,  self.screen_size.height),
+        };
+        self.dirty_rects.append(os.allocator, .{.x = self.mouse_position.x, .y= self.mouse_position.y, .w = 10, .h = 10}) catch {};
     }
 
     fn handleCreateWindow(self: *WindowManager, message: Requests.CreateWindow, allocator: std.mem.Allocator, socket: Socket) !void {
@@ -168,24 +183,42 @@ pub const WindowManager = struct {
             }
 
             for (self.windows.items) |*window| {
-                // const intersection_rect
-                const drawable_rect = window.getGlobalCoordinateRect().intersect(dirty_rect) orelse continue;
-                // now that we have the drawable rect we can blit the window onto the main framebuffer surface
-                const drawable_rect_window_space: Rect = .{
-                    .w = drawable_rect.w,
-                    .h = drawable_rect.h,
-                    .x = drawable_rect.x - window.position.x,
-                    .y = drawable_rect.y - window.position.y,
-                };
-                self.renderWindow(window, drawable_rect_window_space);
+                if (window.getGlobalCoordinateRect().intersect(dirty_rect)) |drawable_rect| {
+                    const drawable_rect_window_space: Rect = .{
+                        .w = drawable_rect.w,
+                        .h = drawable_rect.h,
+                        .x = drawable_rect.x - window.position.x,
+                        .y = drawable_rect.y - window.position.y,
+                    };
+                    self.renderWindow(window, drawable_rect_window_space);
+                }
                 self.renderTitleBar(window, dirty_rect);
             }
         }
+
+        // draw the mouse last
+        self.renderMouse();
+
         self.dirty_rects.clearRetainingCapacity();
     }
 
+    fn renderMouse(self: *WindowManager) void {
+        const mouse_rect: Rect = .{
+            .h = 10,
+            .w = 10,
+            .x = self.mouse_position.x,
+            .y = self.mouse_position.y,
+        };
+        self.main_surface.fillRect(mouse_rect, colors.green);
+    }
+
     fn renderWindow(self: *WindowManager, window: *Window, window_draw_rect: Rect) void {
-        self.main_surface.blit(window.position.x, window.position.y, &window.surface, window_draw_rect);
+        self.main_surface.blit(
+            window.position.x + window_draw_rect.x,
+            window.position.y + window_draw_rect.y,
+            &window.surface,
+            window_draw_rect,
+        );
     }
 
     fn renderTitleBar(self: *WindowManager, window: *Window, damage_rect: Rect) void {

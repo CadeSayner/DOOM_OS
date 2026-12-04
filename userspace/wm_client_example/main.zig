@@ -73,7 +73,6 @@ export fn main() c_int {
             },
             else => {},
         }
-
         if (surface) |*surf| {
             surf.fillRect(.{ .h = 400, .w = 400, .x = 0, .y = 0 }, colors.black);
             client.sendRequest(Requests.Damage, .{

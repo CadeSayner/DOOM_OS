@@ -43,8 +43,6 @@ fn processMouseByte(byte: u8) void {
     const right = flags & 0x02 != 0;
     const middle = flags & 0x04 != 0;
 
-    std.log.info("Mouse: dx={d} dy={d} L={} R={} M={}", .{ dx, dy, left, right, middle });
-
     emit(MouseEvent{ .dx = dx, .dy = dy, .left = left, .right = right, .middle = middle });
 }
 

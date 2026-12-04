@@ -96,6 +96,22 @@ pub const OpenFlags = struct {
 
 pub const Whence = enum(c_int) { start = 0, current = 1, end = 2 };
 
+pub const KeyEvent = extern struct {
+    scan_code: u8,
+    ascii: u8,
+    pressed: u8,
+    shift: u8,
+    extended: u8,
+};
+
+pub const MouseEvent = extern struct {
+    dx: i16 align(1),
+    dy: i16 align(1),
+    left: bool,
+    right: bool,
+    middle: bool,
+};
+
 pub const PollEvents = packed struct(u16) {
     readable: bool = false,
     priority: bool = false,
