@@ -3,8 +3,8 @@ const Point = Common.Point;
 const Size = Common.Size;
 
 pub const Kind = enum(u16) {
-    CreateWindow = 0,
-    Damage = 3,
+    CreateWindow,
+    Damage,
 };
 
 pub const CreateWindow = extern struct {
@@ -15,6 +15,8 @@ pub const CreateWindow = extern struct {
 };
 
 pub const Damage = extern struct {
+    pub const kind = Kind.Damage;
+    window_id: u32,
     point: Point,
     size: Size,
 };

@@ -13,7 +13,17 @@ const target_frame_rate = 60;
 const frame_interval_ms = 1000 / 60;
 
 pub const WMServer = struct {
-    window_manager: WindowManager = .{},
+    window_manager: WindowManager,
+
+    pub fn init() !WMServer {
+        return .{
+            .window_manager = try WindowManager.init(),
+        };
+    }
+
+    pub fn deinit(self: *WMServer) void {
+        self.window_manager.deinit();
+    }
 
     pub fn run(self: *WMServer) !void {
         var poll_fds = PollList.empty;

@@ -2,15 +2,38 @@ const gfxlib = @import("root.zig");
 const Color = gfxlib.Color;
 const Rect = gfxlib.Rect;
 const Font = @import("font.zig").Font;
+const std = @import("std");
 
 pub const Surface = struct {
-    pixels: []volatile Color,
+    pixels: []Color,
     width: u32,
     height: u32,
     stride: u32,
+    own_pixels: bool = false,
 
-    pub fn init(pixels: []volatile u32, width: u32, height: u32, stride: u32) Surface {
-        return .{ .pixels = pixels, .width = width, .height = height, .stride = stride };
+    // in this case we borrow the pixels from some other owner for example the linear framebuffer dont use this except when necessary
+    pub fn init_borrow_pixels(pixels: []Color, width: u32, height: u32, stride: u32) Surface {
+        return .{ .pixels = pixels, .width = width, .height = height, .stride = stride, .own_pixels = false };
+    }
+
+    // surfaces created this way own their own pixel buffer and free it when deinit is called
+    pub fn init(allocator: std.mem.Allocator, width: u32, height: u32, stride: u32) !Surface {
+        const pixel_buffer: []Color = try allocator.alloc(Color, height * width);
+        return .{
+            .pixels = pixel_buffer,
+            .width = width,
+            .height = height,
+            .stride = stride,
+            .own_pixels = true,
+        };
+    }
+
+    pub fn deinit(self: *Surface, allocator: std.mem.Allocator) void {
+        if (!self.own_pixels) return;
+        const raw: [*]Color = @ptrCast(@alignCast(self.pixels.ptr));
+        allocator.free(raw[0..self.pixels.len]);
+        self.pixels = &.{};
+        self.own_pixels = false;
     }
 
     pub fn putPixel(self: *Surface, x: i32, y: i32, color: Color) void {

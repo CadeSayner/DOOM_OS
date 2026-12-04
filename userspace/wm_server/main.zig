@@ -7,11 +7,12 @@ pub const std_options: std.Options = .{
 };
 
 export fn main() c_int {
-    var server: Server = .{};
+    var server: Server = Server.init() catch return -1;
+    defer server.deinit();
     server.run() catch |err| {
         var buffer: [128]u8 = undefined;
         const message = std.fmt.bufPrint(&buffer, "[server] Error: {s}\n", .{@errorName(err)}) catch return 1;
-        os.writeAll(1, message) catch return 1;
+        os.writeAll(1, message) catch return -1;
         return 1;
     };
     return 0;

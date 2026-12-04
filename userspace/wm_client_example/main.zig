@@ -6,13 +6,14 @@ const gfxlib = @import("gfxlib");
 
 const Surface = gfxlib.Surface;
 const Rect = gfxlib.Rect;
+const colors = gfxlib.colors;
 
 const max_retry: u16 = 5;
 const retry_delay_ms: u64 = 1000;
 const win_width: u32 = 400;
 const win_height: u32 = 400;
 const box_rect: Rect = .{ .x = 100, .y = 100, .w = 100, .h = 100 };
-const box_color: u32 = 0x000D1117;
+const box_color: u32 = colors.red;
 
 pub const std_options: std.Options = .{
     .logFn = os.logFn,
@@ -43,7 +44,7 @@ export fn main() c_int {
     };
 
     const create_msg: Requests.CreateWindow = .{
-        .position = .{ .x = 0, .y = 0 },
+        .position = .{ .x = 100, .y = 100 },
         .size = .{ .width = win_width, .height = win_height },
         .pid = pid,
     };
@@ -55,7 +56,7 @@ export fn main() c_int {
     std.log.info("Connected to window manager and requested window", .{});
 
     var surface: ?Surface = null;
-
+    var window_id: u32 = undefined;
     while (true) {
         const event = client.nextEvent(os.allocator) catch |err| {
             std.log.warn("Failed to read WM event: {s}", .{@errorName(err)});
@@ -65,24 +66,23 @@ export fn main() c_int {
         switch (event) {
             .WindowCreated => |win_event| {
                 const ptr: [*]u32 = @ptrFromInt(win_event.buffer_addr);
-                surface = .{
-                    .width = win_width,
-                    .height = win_height,
-                    .pixels = ptr[0..win_event.buffer_len],
-                };
+                surface = Surface.init_borrow_pixels(ptr[0..win_event.buffer_len], win_width, win_height, win_width);
+                window_id = win_event.window_id;
                 std.log.info("Window framebuffer received ({d} pixels)", .{win_event.buffer_len});
-
-                if (surface) |*surf| {
-                    surf.fillRect(box_rect, box_color);
-                    client.sendRequest(Requests.Damage, .{
-                        .point = .{ .x = box_rect.x, .y = box_rect.y },
-                        .size = .{ .width = box_rect.w, .height = box_rect.h },
-                    }) catch |err| {
-                        std.log.err("Failed to send damage request: {s}", .{@errorName(err)});
-                    };
-                }
             },
             else => {},
+        }
+
+        if (surface) |*surf| {
+            surf.fillRect(.{ .h = 400, .w = 400, .x = 0, .y = 0 }, colors.white);
+            surf.fillRect(box_rect, box_color);
+            client.sendRequest(Requests.Damage, .{
+                .point = .{ .x = 0, .y = 0 },
+                .size = .{ .width = 400, .height = 400 },
+                .window_id = window_id,
+            }) catch |err| {
+                std.log.err("Failed to send damage request: {s}", .{@errorName(err)});
+            };
         }
     }
 }
