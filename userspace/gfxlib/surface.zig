@@ -1,6 +1,7 @@
 const gfxlib = @import("root.zig");
 const Color = gfxlib.Color;
 const Rect = gfxlib.Rect;
+const Font = @import("font.zig").Font;
 
 pub const Surface = struct {
     pixels: []volatile Color,
@@ -66,6 +67,60 @@ pub const Surface = struct {
         if (inner_h > 0) {
             self.fillRect(.{ .x = rect.x, .y = rect.y + t, .w = t, .h = inner_h }, color);
             self.fillRect(.{ .x = rect.x + rect.w - t, .y = rect.y + t, .w = t, .h = inner_h }, color);
+        }
+    }
+
+    pub fn drawChar(
+        self: *Surface,
+        font: *const Font,
+        x: i32,
+        y: i32,
+        ch: u8,
+        fg: Color,
+        bg: ?Color,
+    ) void {
+        if (ch < font.first_char) return;
+        const index: u32 = @intCast(ch - font.first_char);
+        if (index >= font.num_glyphs) return;
+
+        const bytes_per_row: usize = font.glyph_width / 8 + @as(usize, @intFromBool(font.glyph_width % 8 != 0));
+        if (bytes_per_row == 0 or font.glyph_height > font.glyph_data.len / bytes_per_row) return;
+        const bytes_per_glyph = bytes_per_row * @as(usize, font.glyph_height);
+        if (bytes_per_glyph == 0 or index >= font.glyph_data.len / bytes_per_glyph) return;
+        const glyph_start: usize = @as(usize, index) * bytes_per_glyph;
+
+        var gy: u32 = 0;
+        while (gy < font.glyph_height) : (gy += 1) {
+            const row_start = glyph_start + @as(usize, gy) * bytes_per_row;
+            var gx: u32 = 0;
+            while (gx < font.glyph_width) : (gx += 1) {
+                const row_byte = font.glyph_data[row_start + gx / 8];
+                const bit_mask: u8 = @as(u8, 1) << @intCast(7 - gx % 8);
+                const px: i32 = x + @as(i32, @intCast(gx));
+                const py: i32 = y + @as(i32, @intCast(gy));
+
+                if ((row_byte & bit_mask) != 0) {
+                    self.putPixel(px, py, fg);
+                } else if (bg) |bg_color| {
+                    self.putPixel(px, py, bg_color);
+                }
+            }
+        }
+    }
+
+    pub fn drawText(
+        self: *Surface,
+        font: *const Font,
+        x: i32,
+        y: i32,
+        text: []const u8,
+        fg: Color,
+        bg: ?Color,
+    ) void {
+        var cursor_x: i32 = x;
+        for (text) |ch| {
+            self.drawChar(font, cursor_x, y, ch, fg, bg);
+            cursor_x += @as(i32, @intCast(font.glyph_width));
         }
     }
 

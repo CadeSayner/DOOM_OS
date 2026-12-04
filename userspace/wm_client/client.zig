@@ -30,18 +30,18 @@ pub const Client = struct {
         try WMProtocol.Common.sendMessage(&self.socket, @intFromEnum(kind), bytes);
     }
 
-    // TODO make this more generic so that the client can eventually just poll the socket itself, like
-    // maybe it returns something else, like the terminal emulator needs to be able to deal with this shit on a case by case basis
-    // maybe leave this here for other consumers but at least for the terminal emulator a stronger lib is needed
-    pub fn handleEvent(self: *Client, allocator: std.mem.Allocator) !void {
-        const msg = try WMProtocol.Common.receiveMessage(&self.socket, allocator);
+    pub const Event = union(Events.Kind) {
+        Resize: Events.Resize,
+        WindowCreated: Events.WindowCreated,
+    };
+
+    pub fn nextEvent(self: *Client, allocator: std.mem.Allocator) !Event {
+        const msg = try WMProtocol.Common.receiveMessage(self.socket, allocator);
         defer allocator.free(msg.payload);
 
-        switch (std.enums.fromInt(Events.Kind, msg.header.kind) orelse return error.UnsupportedEvent) {
-            .Resize => {
-                const message = try WMProtocol.Common.fromBytes(Events.Resize, msg.payload);
-                _ = message;
-            },
-        }
+        return switch (std.enums.fromInt(Events.Kind, msg.header.kind) orelse return error.UnsupportedEvent) {
+            .WindowCreated => .{ .WindowCreated = try WMProtocol.Common.fromBytes(Events.WindowCreated, msg.payload) },
+            .Resize => .{ .Resize = try WMProtocol.Common.fromBytes(Events.Resize, msg.payload) },
+        };
     }
 };

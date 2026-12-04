@@ -42,9 +42,9 @@ pub const WindowManager = struct {
             .buffer_addr = vaddr,
             .buffer_len = window_surface.pixels.len,
         };
-        self.windows.append(allocator, .{ .id = self.next_window_id, .surface = window_surface, .owner_pid = message.pid });
+        try self.windows.append(allocator, .{ .id = self.next_window_id, .surface = window_surface, .owner_pid = message.pid });
         self.next_window_id += 1;
-        sendEvent(Events.WindowCreated, windowCreated, socket);
+        try sendEvent(Events.WindowCreated, windowCreated, socket);
     }
 
     pub fn composite(self: *WindowManager) void {

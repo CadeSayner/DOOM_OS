@@ -15,12 +15,12 @@ pub const std_options: std.Options = .{
 const log = std.log.scoped(.gfx_test);
 
 const palette = struct {
-    const void_indigo: Color = 0x000D1117;
-    const mint_slate: Color = 0x001E293B;
-    const cyber_cyan: Color = 0x0000F5D4;
-    const electric_magenta: Color = 0x00FF2A85;
-    const solar_amber: Color = 0x00FFB703;
-    const ultraviolet: Color = 0x007B2CBF;
+    const void_indigo: Color = gfx.colors.rgbToU32(13, 17, 23);
+    const mint_slate: Color = gfx.colors.rgbToU32(30, 41, 59);
+    const cyber_cyan: Color = gfx.colors.rgbToU32(0, 245, 212);
+    const electric_magenta: Color = gfx.colors.rgbToU32(255, 42, 133);
+    const solar_amber: Color = gfx.colors.rgbToU32(255, 183, 3);
+    const ultraviolet: Color = gfx.colors.rgbToU32(123, 44, 191);
 };
 
 fn drawTestPattern(surf: *Surface) void {
@@ -74,17 +74,10 @@ fn run() !void {
 
     drawTestPattern(&main_surface);
 
-    const fd = try os.open("terminal8x16.bin", os.OpenFlags.read_only);
-    defer os.close(fd) catch |err| reportError(err);
-    var glyphs: [128 * 16]u8 = undefined;
-    if (try os.readFull(fd, &glyphs) != glyphs.len) return error.InvalidFont;
-    var extra: [1]u8 = undefined;
-    if (try os.read(fd, &extra) != 0) return error.InvalidFont;
-
-    const font = gfx.BitmapFont.init(8, 16, &glyphs, 0, 128);
-    font.drawText(&main_surface, 96, 100, "DOOM OS  |  8x16 BITMAP FONT", palette.cyber_cyan, null);
-    font.drawText(&main_surface, 96, 120, "Hello from userspace!", palette.solar_amber, null);
-    log.info("Loaded font and drew text.", .{});
+    const font = gfx.Font.init(.terminal8x16);
+    main_surface.drawText(&font, 96, 100, "DOOM OS  |  8x16 BITMAP FONT", palette.cyber_cyan, null);
+    main_surface.drawText(&font, 96, 120, "Hello from userspace!", palette.solar_amber, null);
+    log.info("Initialized font and drew text.", .{});
 
     main_surface.blit(400, 100, &image_surface, null);
 }
