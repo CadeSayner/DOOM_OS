@@ -83,18 +83,13 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
         "i_input.c",  "i_video.c",    "doomgeneric.c",
     };
     var programs: std.ArrayList(UserProgram) = .empty;
-    const doom_variants = [_]struct { name: []const u8, platform: []const u8 }{
-        .{ .name = "doom", .platform = "userspace/doom/doomgeneric_c-os.c" },
-        .{ .name = "doom-left", .platform = "userspace/doom/doomgeneric_c-os-left.c" },
-        .{ .name = "doom-right", .platform = "userspace/doom/doomgeneric_c-os-right.c" },
-    };
-    for (doom_variants) |variant| {
-        const doom = addUserProgram(b, variant.name, user_target, user_optimize, crt0, libc, user_os, null);
-        doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
-        doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
-        doom.root_module.addCSourceFile(.{ .file = b.path(variant.platform), .flags = user_c_flags });
-        programs.append(b.allocator, .{ .exe = doom, .filename = b.fmt("{s}.elf", .{variant.name}) }) catch @panic("OOM");
-    }
+    const doom = addUserProgram(b, "doom", user_target, user_optimize, crt0, libc, user_os, null);
+    doom.root_module.addCMacro("DOOMGENERIC_RGBA", "1");
+    doom.root_module.addIncludePath(b.path("userspace/wm_client/include"));
+    if (wm_client) |client| doom.root_module.linkLibrary(client);
+    doom.root_module.addCSourceFiles(.{ .root = b.path("userspace/doom"), .files = doom_sources, .flags = user_c_flags });
+    doom.root_module.addCSourceFile(.{ .file = b.path("userspace/doom/doomgeneric_c-os.c"), .flags = user_c_flags });
+    programs.append(b.allocator, .{ .exe = doom, .filename = "doom.elf" }) catch @panic("OOM");
     const sources = b.run(&.{ "find", "userspace", "-mindepth", "2", "-maxdepth", "2", "-type", "f", "(", "-name", "main.zig", "-o", "-name", "main.c", ")" });
     var lines = std.mem.splitScalar(u8, sources, '\n');
     while (lines.next()) |source| {

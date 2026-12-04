@@ -6,27 +6,18 @@
 #include "errno.h"
 #include "input.h"
 #include "stdio.h"
+#include "string.h"
+#include "sysproc.h"
 #include "sysio.h"
+#include "wm_client.h"
 
-extern void *map_linear_framebuffer();
-extern void sleep(const uint32_t ms);
-extern uint32_t sys_get_proc_uptime();
+#define WM_CONNECT_MAX_RETRIES 5
+#define WM_CONNECT_RETRY_DELAY_MS 1000
 
-static uint32_t *os_framebuffer = NULL;
+static wm_client_t wm_client;
+static uint32_t *window_buffer = NULL;
+static uint32_t window_id;
 static int input_fd = -1;
-
-#ifndef DOOM_VIEW_X
-#define DOOM_VIEW_X 0
-#endif
-#ifndef DOOM_VIEW_WIDTH
-#define DOOM_VIEW_WIDTH 1280
-#endif
-#ifndef DOOM_VIEW_Y
-#define DOOM_VIEW_Y 0
-#endif
-#ifndef DOOM_VIEW_HEIGHT
-#define DOOM_VIEW_HEIGHT 720
-#endif
 
 static void input_error(const char *operation, int error)
 {
@@ -36,7 +27,42 @@ static void input_error(const char *operation, int error)
 
 void DG_Init()
 {
-    os_framebuffer = (uint32_t *)map_linear_framebuffer();
+    for (uint32_t attempt = 0; attempt < WM_CONNECT_MAX_RETRIES; attempt++)
+    {
+        wm_client = createClient("/dev/wm");
+        if (wm_client.handle != NULL)
+            break;
+        if (attempt + 1 < WM_CONNECT_MAX_RETRIES)
+            sleep(WM_CONNECT_RETRY_DELAY_MS);
+    }
+    if (wm_client.handle == NULL)
+        input_error("window manager connection", 1);
+
+    wm_create_window_t create = {
+        .position = {
+            .x = (1280 - DOOMGENERIC_RESX) / 2,
+            .y = (720 - DOOMGENERIC_RESY) / 2 + 12,
+        },
+        .pid = (uint32_t)getpid(),
+        .size = {
+            .width = DOOMGENERIC_RESX,
+            .height = DOOMGENERIC_RESY,
+        },
+    };
+    if (sendCreateWindowMessage(wm_client, create) != 0)
+        input_error("create window request", 1);
+
+    wm_event_t event;
+    do {
+        if (nextClientEvent(wm_client, &event) != 0)
+            input_error("wait for window", 1);
+    } while (event.kind != WM_EVENT_WINDOW_CREATED);
+
+    if (event.buffer_addr == 0 || event.buffer_len < (size_t)DOOMGENERIC_RESX * DOOMGENERIC_RESY)
+        input_error("window buffer", 1);
+    window_buffer = (uint32_t *)event.buffer_addr;
+    window_id = event.window_id;
+
     input_fd = open("/dev/input", O_RDONLY | O_NONBLOCK);
     if (input_fd < 0)
         input_error("open", errno);
@@ -44,20 +70,16 @@ void DG_Init()
 
 void DG_DrawFrame()
 {
-    const int fb_width = 1280;
+    const size_t pixel_count = (size_t)DOOMGENERIC_RESX * DOOMGENERIC_RESY;
+    memcpy(window_buffer, DG_ScreenBuffer, pixel_count * sizeof(uint32_t));
 
-    for (int y = 0; y < DOOM_VIEW_HEIGHT; y++)
-    {
-        int src_y = y * DOOMGENERIC_RESY / DOOM_VIEW_HEIGHT;
-
-        for (int x = 0; x < DOOM_VIEW_WIDTH; x++)
-        {
-            int src_x = x * DOOMGENERIC_RESX / DOOM_VIEW_WIDTH;
-
-            os_framebuffer[(DOOM_VIEW_Y + y) * fb_width + DOOM_VIEW_X + x] =
-                DG_ScreenBuffer[src_y * DOOMGENERIC_RESX + src_x];
-        }
-    }
+    wm_damage_t damage = {
+        .window_id = window_id,
+        .point = { .x = 0, .y = 0 },
+        .size = { .width = DOOMGENERIC_RESX, .height = DOOMGENERIC_RESY },
+    };
+    if (sendDamageMessage(wm_client, damage) != 0)
+        input_error("damage request", 1);
 }
 
 void DG_SleepMs(uint32_t ms)

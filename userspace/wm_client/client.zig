@@ -13,8 +13,10 @@ pub const Client = struct {
     // the client owns the socket and is responsible for closing it
     pub fn create(allocator: std.mem.Allocator, wm_addr: []const u8) !*Client {
         const client = try allocator.create(Client);
+        errdefer allocator.destroy(client);
         client.wm_addr = wm_addr;
         client.socket = try Socket.init();
+        errdefer client.socket.close() catch {};
         try client.socket.connect(wm_addr);
         return client;
     }

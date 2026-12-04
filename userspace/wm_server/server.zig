@@ -37,6 +37,8 @@ pub const WMServer = struct {
 
         const keyboard_file = try os.open("dev/input", 0);
         const mouse_file = try os.open("dev/mouse", 0);
+        var keyboard_buffer: [@sizeOf(KeyEvent)]u8 = undefined;
+        var mouse_buffer: [@sizeOf(MouseEvent)]u8 = undefined;
 
         var next_frame_tick: u32 = os.processUptime();
 
@@ -68,22 +70,20 @@ pub const WMServer = struct {
 
                 if (poll_fds.items[1].revents.readable) {
                     // read keyboard event
-                    const kbuf: []u8 = try os.allocator.alloc(u8, @sizeOf(KeyEvent));
-                    const read = try os.read(keyboard_file, kbuf);
+                    const read = try os.read(keyboard_file, &keyboard_buffer);
 
                     if (read == @sizeOf(KeyEvent)) {
-                        const key_event = std.mem.bytesToValue(KeyEvent, kbuf);
+                        const key_event = std.mem.bytesToValue(KeyEvent, &keyboard_buffer);
                         // handle key_event
                         self.window_manager.handleKeyEvent(key_event);
                     }
                 }
 
                 if (poll_fds.items[2].revents.readable) {
-                    const mbuf: []u8 = try os.allocator.alloc(u8, @sizeOf(MouseEvent));
-                    const read = try os.read(mouse_file, mbuf);
+                    const read = try os.read(mouse_file, &mouse_buffer);
 
                     if (read == @sizeOf(MouseEvent)) {
-                        const mouse_event = std.mem.bytesToValue(MouseEvent, mbuf);
+                        const mouse_event = std.mem.bytesToValue(MouseEvent, &mouse_buffer);
                         try self.window_manager.handleMouseEvent(mouse_event);
                     }
                 }
@@ -115,7 +115,7 @@ pub const WMServer = struct {
 
                     // remove back to front so earlier indices stay valid
                     var n = disconnected.items.len;
-                    while (n > 2) : (n -= 1) {
+                    while (n > 0) : (n -= 1) {
                         var removed_socket = client_sockets.orderedRemove(disconnected.items[n - 1]);
                         removed_socket.close() catch {};
 

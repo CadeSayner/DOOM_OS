@@ -39,7 +39,6 @@ const Window = struct {
     owner_pid: u32,
     z_index: u32,
     position: Point,
-    is_focused: bool = true,
 
     pub fn init(allocator: std.mem.Allocator, id: u32, owner_pid: u32, size: Size, position: Point) !Window {
         const window_surface = try Surface.init(allocator, size.width, size.height, size.width);
@@ -139,12 +138,15 @@ pub const WindowManager = struct {
     dirty_rects: std.ArrayList(Rect) = .empty,
     next_window_id: u32 = 1,
     main_surface: Surface,
+    framebuffer_surface: Surface,
     wallpaper_surface: Surface,
     close_icon_surface: Surface,
     wall_paper: Rect,
     mouse_position: Point,
     screen_size: Size,
     left_button_down: bool = false,
+    drag_window_id: ?u32 = null,
+    drag_offset: Point = .{ .x = 0, .y = 0 },
     // mouse_surface: Surface,
 
     pub fn init() !WindowManager {
@@ -157,7 +159,10 @@ pub const WindowManager = struct {
 
         const buffer = try os.mapLinearFramebuffer();
         const fb_info = try os.framebufferInfo();
-        var window_manager = WindowManager{ .main_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.width), .wallpaper_surface = wallpaper_surface, .close_icon_surface = close_icon_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
+        var main_surface = try Surface.init(os.allocator, fb_info.width, fb_info.height, fb_info.width);
+        errdefer main_surface.deinit(os.allocator);
+        const framebuffer_surface = Surface.init_borrow_pixels(buffer, fb_info.width, fb_info.height, fb_info.pitch_bytes / @sizeOf(u32));
+        var window_manager = WindowManager{ .main_surface = main_surface, .framebuffer_surface = framebuffer_surface, .wallpaper_surface = wallpaper_surface, .close_icon_surface = close_icon_surface, .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) }, .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) }, .screen_size = .{ .height = fb_info.height, .width = fb_info.width } };
 
         // we start with the wallpaper as a dirty rect so that it gets drawn on the first frame
         try window_manager.dirty_rects.append(os.allocator, window_manager.wall_paper);
@@ -166,12 +171,12 @@ pub const WindowManager = struct {
 
     pub fn deinit(self: *WindowManager) void {
         self.main_surface.deinit(os.allocator);
+        self.framebuffer_surface.deinit(os.allocator);
         self.wallpaper_surface.deinit(os.allocator);
         self.close_icon_surface.deinit(os.allocator);
     }
 
     pub fn handleMessage(self: *WindowManager, payload_bytes: []u8, kind: Requests.Kind, allocator: std.mem.Allocator, socket: Socket) !void {
-        std.log.info("Received a message on the window manager side!", .{});
         switch (kind) {
             .CreateWindow => {
                 const message = try WMProto.Common.fromBytes(Requests.CreateWindow, payload_bytes);
@@ -179,7 +184,7 @@ pub const WindowManager = struct {
             },
             .Damage => {
                 const message = try WMProto.Common.fromBytes(Requests.Damage, payload_bytes);
-                try self.handleDamage(message, allocator);
+                try self.handleDamage(message);
             },
         }
     }
@@ -206,21 +211,59 @@ pub const WindowManager = struct {
 
         const left_pressed = event.left and !self.left_button_down;
         self.left_button_down = event.left;
-        if (left_pressed) {
-            var index = self.windows.items.len;
-            while (index > 0) {
-                index -= 1;
-                const window = self.windows.items[index];
-                if (!window.getCloseButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) continue;
-                try self.closeWindowsForPid(window.owner_pid);
-                break;
+        if (!event.left) {
+            self.drag_window_id = null;
+            return;
+        }
+
+        if (self.drag_window_id) |drag_window_id| {
+            const window = self.findWindowById(drag_window_id) orelse {
+                self.drag_window_id = null;
+                return;
+            };
+            const new_position = Point{
+                .x = self.mouse_position.x - self.drag_offset.x,
+                .y = self.mouse_position.y - self.drag_offset.y,
+            };
+            if (new_position.x != window.position.x or new_position.y != window.position.y) {
+                const old_frame = window.getFrameRect();
+                const new_frame = Rect{
+                    .x = new_position.x,
+                    .y = new_position.y - titlebar_height,
+                    .w = old_frame.w,
+                    .h = old_frame.h,
+                };
+                try self.addDirtyRect(old_frame);
+                try self.addDirtyRect(new_frame);
+                window.position = new_position;
             }
+            return;
+        }
+
+        if (!left_pressed) return;
+
+        var index = self.windows.items.len;
+        while (index > 0) {
+            index -= 1;
+            const window = &self.windows.items[index];
+            if (!window.getFrameRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) continue;
+
+            if (window.getCloseButtonRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
+                try self.closeWindowsForPid(window.owner_pid);
+            } else if (window.getTitlebarRect().containsPoint(self.mouse_position.x, self.mouse_position.y)) {
+                self.drag_window_id = window.id;
+                self.drag_offset = .{
+                    .x = self.mouse_position.x - window.position.x,
+                    .y = self.mouse_position.y - window.position.y,
+                };
+            }
+            return;
         }
     }
 
     fn closeWindowsForPid(self: *WindowManager, pid: u32) !void {
         for (self.windows.items) |window| {
-            if (window.owner_pid == pid) try self.dirty_rects.append(os.allocator, window.getFrameRect());
+            if (window.owner_pid == pid) try self.addDirtyRect(window.getFrameRect());
         }
 
         os.kill(pid) catch |err| switch (err) {
@@ -246,13 +289,41 @@ pub const WindowManager = struct {
         self.next_window_id += 1;
         sortWindows(&self.windows);
         const windowCreated: Events.WindowCreated = .{ .buffer_addr = vaddr, .buffer_len = message.size.area(), .window_id = window.id };
-        try self.dirty_rects.append(allocator, window.getFrameRect());
+        try self.addDirtyRect(window.getFrameRect());
         try sendEvent(Events.WindowCreated, windowCreated, socket);
     }
 
-    fn handleDamage(self: *WindowManager, message: Requests.Damage, allocator: std.mem.Allocator) !void {
+    fn addDirtyRect(self: *WindowManager, rect: Rect) !void {
+        if (rect.w <= 0 or rect.h <= 0) return;
+
+        var merged = rect;
+        var index: usize = 0;
+        while (index < self.dirty_rects.items.len) {
+            const existing = self.dirty_rects.items[index];
+            if (Rect.intersect(merged, existing) == null) {
+                index += 1;
+                continue;
+            }
+
+            const left = @min(@as(i64, merged.x), existing.x);
+            const top = @min(@as(i64, merged.y), existing.y);
+            const right = @max(@as(i64, merged.x) + merged.w, @as(i64, existing.x) + existing.w);
+            const bottom = @max(@as(i64, merged.y) + merged.h, @as(i64, existing.y) + existing.h);
+            merged = .{
+                .x = @intCast(left),
+                .y = @intCast(top),
+                .w = @intCast(right - left),
+                .h = @intCast(bottom - top),
+            };
+            _ = self.dirty_rects.orderedRemove(index);
+            index = 0;
+        }
+        try self.dirty_rects.append(os.allocator, merged);
+    }
+
+    fn handleDamage(self: *WindowManager, message: Requests.Damage) !void {
         const window = self.findWindowById(message.window_id) orelse return;
-        try self.dirty_rects.append(allocator, .{
+        try self.addDirtyRect(.{
             .x = window.position.x + message.point.x,
             .y = window.position.y + message.point.y,
             .w = @intCast(message.size.width),
@@ -274,11 +345,20 @@ pub const WindowManager = struct {
         // sort the windows just in case
         sortWindows(&self.windows);
         for (self.dirty_rects.items) |dirty_rect| {
-            // first deal with the wallpaper
-            const wallpaper_draw_rect = self.wall_paper.intersect(dirty_rect);
-            if (wallpaper_draw_rect) |draw_rect| {
-                self.main_surface.fillRect(draw_rect, wallpaper_color);
-                self.main_surface.blit(draw_rect.x, draw_rect.y, &self.wallpaper_surface, draw_rect);
+            var wallpaper_is_covered = false;
+            for (self.windows.items) |*window| {
+                const cover = window.getGlobalCoordinateRect().intersect(dirty_rect) orelse continue;
+                if (cover.x == dirty_rect.x and cover.y == dirty_rect.y and cover.w == dirty_rect.w and cover.h == dirty_rect.h) {
+                    wallpaper_is_covered = true;
+                    break;
+                }
+            }
+
+            if (!wallpaper_is_covered) {
+                if (self.wall_paper.intersect(dirty_rect)) |draw_rect| {
+                    self.main_surface.fillRect(draw_rect, wallpaper_color);
+                    self.main_surface.blit(draw_rect.x, draw_rect.y, &self.wallpaper_surface, draw_rect);
+                }
             }
 
             for (self.windows.items) |*window| {
@@ -293,6 +373,10 @@ pub const WindowManager = struct {
                 }
                 self.renderTitleBar(window, dirty_rect);
             }
+        }
+
+        for (self.dirty_rects.items) |dirty_rect| {
+            self.framebuffer_surface.blit(dirty_rect.x, dirty_rect.y, &self.main_surface, dirty_rect);
         }
 
         self.dirty_rects.clearRetainingCapacity();

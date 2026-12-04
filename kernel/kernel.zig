@@ -114,26 +114,19 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 }
 
 fn startInitialProcess() !void {
-    // const client_process = Process.elf32_parse_file("client.elf", Context.ctx.allocator) catch |err| {
-    //     std.log.err("Cannot start {s}: {s}", .{ "client.elf", @errorName(err) });
-    //     return err;
-    // };
-    // const server_process = Process.elf32_parse_file("server.elf", Context.ctx.allocator) catch |err| {
-    //     std.log.err("Cannot start {s}: {s}", .{ "server.elf", @errorName(err) });
-    //     return err;
-    // };
+
     const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator) catch |err| {
         std.log.err("Cannot start {s}: {s}", .{ "wm_server.elf", @errorName(err) });
         return err;
     };
 
-    const wm_client = Process.elf32_parse_file("wm_client_example.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "wm_client_example.elf", @errorName(err) });
+    const doom = Process.elf32_parse_file("doom.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "doom.elf", @errorName(err) });
         return err;
     };
 
     try Context.ctx.scheduler.addProcess(wm_server);
-    try Context.ctx.scheduler.addProcess(wm_client);
+    try Context.ctx.scheduler.addProcess(doom);
     Context.ctx.scheduler.schedule();
 }
 

@@ -152,6 +152,22 @@ pub const Surface = struct {
 
         if (sr.w <= 0 or sr.h <= 0) return;
 
+        if (self.pixels.ptr != src.pixels.ptr and sr.x >= 0 and sr.y >= 0 and dst_x >= 0 and dst_y >= 0 and
+            @as(i64, sr.x) + sr.w <= src.width and @as(i64, sr.y) + sr.h <= src.height and
+            @as(i64, dst_x) + sr.w <= self.width and @as(i64, dst_y) + sr.h <= self.height)
+        {
+            const copy_width: usize = @intCast(sr.w);
+            const src_x: usize = @intCast(sr.x);
+            const dst_x_offset: usize = @intCast(dst_x);
+            var row: usize = 0;
+            while (row < sr.h) : (row += 1) {
+                const src_start = (@as(usize, @intCast(sr.y)) + row) * src.stride + src_x;
+                const dst_start = (@as(usize, @intCast(dst_y)) + row) * self.stride + dst_x_offset;
+                @memcpy(self.pixels[dst_start..][0..copy_width], src.pixels[src_start..][0..copy_width]);
+            }
+            return;
+        }
+
         var sy: i32 = 0;
         while (sy < sr.h) : (sy += 1) {
             const src_y = sr.y + sy; // the y coordinate of the start of the rectangle

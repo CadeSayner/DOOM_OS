@@ -50,9 +50,11 @@ pub fn build(b: *std.Build) void {
     iso_step.dependOn(&make_iso.step);
     make_iso.step.dependOn(b.getInstallStep());
 
+    const use_kvm = b.option(bool, "kvm", "Use KVM acceleration for QEMU") orelse canAccessKvm(b);
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
     run_qemu.addArg("-cdrom");
     run_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
+    if (use_kvm) run_qemu.addArgs(&.{ "-accel", "kvm", "-cpu", "host" });
     run_qemu.addArgs(&[_][]const u8{
         "-m",       "896M",
         "-boot",    "d",
@@ -86,4 +88,10 @@ pub fn build(b: *std.Build) void {
     });
     const clean_step = b.step("clean", "Remove build artifacts");
     clean_step.dependOn(&clean_cmd.step);
+}
+
+fn canAccessKvm(b: *std.Build) bool {
+    const file = std.Io.Dir.openFileAbsolute(b.graph.io, "/dev/kvm", .{ .mode = .read_write }) catch return false;
+    file.close(b.graph.io);
+    return true;
 }
