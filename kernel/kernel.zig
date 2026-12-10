@@ -18,6 +18,7 @@ const Timer = @import("drivers/timer.zig").Timer;
 const BuildOptions = @import("build_options");
 const Ps2 = @import("drivers/ps2.zig");
 const Ps2Mouse = @import("drivers/ps2_mouse.zig");
+const Pty = @import("fs/vfs/pty.zig").Pty;
 
 pub const std_options: std.Options = .{
     .log_level = .debug,
@@ -85,6 +86,10 @@ fn initKernelVfs(allocator: std.mem.Allocator) !*Vfs {
     return vfs;
 }
 
+
+// who the fuck owns the devices?
+// onec the filesystem is proper then the inodes are kind of static in nature and so will always be around or fetched from the dentry cache or whatever
+// then there will be some freeing logic that will ignore devices so this is fine i guess
 fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
     std.log.info("Initialising devices...", .{});
 
@@ -103,6 +108,11 @@ fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
 
     _ = try vfs.addInode("dev/mouse", mouse_input_device_inode);
     try Ps2Mouse.subscribe(mouse_input_character_device);
+
+    const pty_inode = try vfs.createInode(Inode.Kind.device, 0, &.{});
+    const pty_device = try allocator.create(Pty);
+    pty_device.* = try Pty.init(allocator);
+    pty_inode.device = Device{ .pty = pty_device};
 
     std.log.info("Devices added to VFS", .{});
 }

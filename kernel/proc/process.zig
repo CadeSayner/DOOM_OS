@@ -160,7 +160,7 @@ pub const Process = struct {
         Context.ctx.allocator.destroy(self.page_directory);
         Context.ctx.frame_allocator.freeVaddrFrames(self.kernel_stack_base, frames_per_kernel_stack);
         for (self.open_files) |file| {
-            if (file) |f| try f.close(self.allocator);
+            if (file) |f| f.close(self.allocator);
         }
         self.allocator.destroy(self);
     }
@@ -269,7 +269,7 @@ pub const Process = struct {
     pub fn closeFile(self: *Process, fd: u32) !void {
         const file = self.getFile(fd) orelse return error.BadFileDescriptor;
         self.open_files[fd] = null;
-        try file.close(self.allocator);
+        file.close(self.allocator);
     }
 
     pub fn setBrk(self: *Process, new_brk: u32) bool {

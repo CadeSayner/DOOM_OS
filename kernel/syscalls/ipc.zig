@@ -35,7 +35,7 @@ fn attachSocketFile(proc: *Process, allocator: std.mem.Allocator, sock: *Socket)
     };
 
     const fd = proc.addFile(file_obj) orelse {
-        file_obj.close(allocator) catch {};
+        file_obj.close(allocator);
         return -Abi.EMFILE;
     };
 
@@ -51,7 +51,7 @@ pub fn socket(regs: *InterruptRegisters) i32 {
 
     const socket_file_obj = Socket.getDescriptor(allocator) catch |err| return Abi.errnoOf(err);
     const fd = proc.addFile(socket_file_obj) orelse {
-        socket_file_obj.close(allocator) catch {};
+        socket_file_obj.close(allocator);
         return -Abi.EMFILE;
     };
     return @intCast(fd);

@@ -53,12 +53,14 @@ pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
         pub fn push(self: *Self, item: u8) !void {
             if (item == '\n') {
                 const space_needed = self.line_len + 1;
-                while(self.ring_buffer.freeSpace() < space_needed){
+                while (self.ring_buffer.freeSpace() < space_needed) {
                     try self.write_queue.wait();
                 }
                 // copy into the ring buffer and notify readers
                 for (self.discipline_buffer[0..self.line_len]) |c| {
-                    self.ring_buffer.push(c);
+                    if (self.ring_buffer.push(c)) {
+                        return error.NoFreeSpace;
+                    }
                 }
                 self.read_queue.wakeAll();
                 self.line_len = 0;
@@ -68,6 +70,14 @@ pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
             }
         }
 
+        pub fn tryPop(self: *Self) ?u8 {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            const item = self.ring_buffer.pop();
+            self.write_queue.wakeAll();
+            return item;
+        }
+
         pub fn pop(self: *Self) !?u8 {
             const flags = irq_save();
             defer irq_restore(flags);
@@ -75,9 +85,8 @@ pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
                 if (self.ring_buffer.pop()) |byte| {
                     self.write_queue.wakeAll();
                     return byte;
-                } else |_| {
-                    try self.read_queue.wait();
                 }
+                try self.read_queue.wait();
             }
         }
     };
@@ -100,10 +109,9 @@ pub fn WaitableRingBuffer(comptime T: type, comptime capacity: usize) type {
                 if (self.ring_buffer.pop()) |item| {
                     self.write_queue.wakeAll();
                     return item;
-                } else |_| {
-                    if (self.writer_closed) return null;
-                    try self.read_queue.wait();
                 }
+                if (self.writer_closed) return null;
+                try self.read_queue.wait();
             }
         }
 
@@ -123,7 +131,7 @@ pub fn WaitableRingBuffer(comptime T: type, comptime capacity: usize) type {
         pub fn tryPop(self: *Self) ?T {
             const flags = irq_save();
             defer irq_restore(flags);
-            const item = self.ring_buffer.pop() catch return null;
+            const item = self.ring_buffer.pop();
             self.write_queue.wakeAll();
             return item;
         }

@@ -208,6 +208,8 @@ pub const Socket = struct {
             }
             channel.removeRef(allocator);
         }
+
+        // this is so terrible, please fix it so that we dont assume the creator of this struct allocated on the heap
         allocator.destroy(self);
     }
 };

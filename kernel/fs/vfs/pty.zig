@@ -1,18 +1,19 @@
-const WaitableRingBuffer = @import("../../lib/ring_buffer.zig").WaitableRingBuffer;
+const LineDisciplineRingBuffer = @import("../../lib/ring_buffer.zig").LineDisciplineRingBuffer(4096);
 const std = @import("std");
 const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
+const Poll = @import("../../fs/vfs/poll.zig");
 
 // this is the actual device which the inode has a reference to when the inode is freed it must free its devices as well
 pub const Pty = struct {
-    input_buffer: *WaitableRingBuffer(u8, 4096),
-    output_buffer: *WaitableRingBuffer(u8, 4096),
+    input_buffer: *LineDisciplineRingBuffer,
+    output_buffer: *LineDisciplineRingBuffer,
     reference_count: u32 = 0,
 
     pub fn init(allocator: std.mem.Allocator) !Pty {
-        const input_buff = try allocator.create(WaitableRingBuffer);
+        const input_buff = try allocator.create(LineDisciplineRingBuffer);
         errdefer allocator.destroy(input_buff);
 
-        const output_buff = try allocator.create(WaitableRingBuffer);
+        const output_buff = try allocator.create(LineDisciplineRingBuffer);
         errdefer allocator.destroy(output_buff);
 
         return .{ .input_buffer = input_buff, .output_buffer = output_buff };
@@ -58,7 +59,7 @@ pub const PtyFile = struct {
             .slave => self.pty.input_buffer,
             .master => self.pty.output_buffer,
         };
-        var count = 0;
+        var count: u32 = 0;
         while (count < buffer.len) {
             if (count == 0) {
                 buffer[0] = (try source.pop()) orelse return 0;
@@ -75,20 +76,44 @@ pub const PtyFile = struct {
         return count;
     }
 
-    pub fn write(self: *PtyFile, buffer: []const u8) void {
+    pub fn poll(self: *PtyFile, events: u16, table: ?*Poll.PollTable) u16 {
+        // just do the read and write logic one after the other
+        const source = switch (self.role) {
+            .slave => self.pty.input_buffer,
+            .master => self.pty.output_buffer,
+        };
+
+        const dest = switch (self.role) {
+            .slave => self.pty.output_buffer,
+            .master => self.pty.input_buffer,
+        };
+
+        if (table) |t| {
+            t.add(&source.read_queue);
+            if (events & Poll.OUT != 0) t.add(&dest.write_queue);
+        }
+
+        var ready: u16 = 0;
+        if (events & Poll.IN != 0 and (!source.ring_buffer.isEmpty())) ready |= Poll.IN;
+        if (events & Poll.OUT != 0 and !dest.ring_buffer.isFull()) ready |= Poll.OUT;
+
+        return ready;
+    }
+
+    pub fn write(self: *PtyFile, buffer: []const u8) !usize {
         const dest = switch (self.role) {
             .slave => self.pty.output_buffer,
             .master => self.pty.input_buffer,
         };
 
         var echoing = false;
-        var echoing_buffer: *WaitableRingBuffer = undefined;
+        var echoing_buffer: *LineDisciplineRingBuffer = undefined;
         if (self.role == PtyRole.master) {
             echoing = true;
             echoing_buffer = self.pty.output_buffer;
         }
 
-        var count = 0;
+        var count: u32 = 0;
         while (count < buffer.len) {
             if (count == 0) {
                 dest.push(buffer[0]) catch |err| {
@@ -96,7 +121,7 @@ pub const PtyFile = struct {
                     return err;
                 };
                 if (echoing) {
-                    echoing_buffer.push(buffer[0]);
+                    echoing_buffer.push(buffer[0]) catch {};
                 }
                 count += 1;
             }

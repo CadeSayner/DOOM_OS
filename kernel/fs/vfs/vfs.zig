@@ -10,7 +10,11 @@ const Ps2Mouse = @import("../../drivers/ps2_mouse.zig");
 const Ps2MouseCharacterDevice = CharacterDevice.CharacterDevice(Ps2Mouse.MouseEvent);
 const Ps2MouseCharacterDeviceFile = CharacterDevice.CharacterDeviceFile(Ps2Mouse.MouseEvent);
 const Socket = @import("../../ipc/socket/socket.zig").Socket;
+const Pty = @import("pty.zig").Pty;
+const PtyFile = @import("pty.zig").PtyFile;
+const PtyRole = @import("pty.zig").PtyRole;
 const Poll = @import("poll.zig");
+const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
 
 pub const Inode = struct {
     inode_number: usize,
@@ -48,7 +52,7 @@ pub const Inode = struct {
 pub const Device = union(enum) {
     ps2_event_char: *Ps2CharacterDevice,
     mouse_event_char: *Ps2MouseCharacterDevice,
-    tty: *void,
+    pty: *Pty,
     null: void,
     zero: void,
 };
@@ -64,8 +68,8 @@ pub const File = struct {
     implementation: Implementation,
 
     pub const Implementation = union(enum) {
-        tty: void,
         tar: TarFile,
+        pty: PtyFile,
         ps2_char_file: Ps2CharacterDeviceFile,
         ps2_mouse_char_file: Ps2MouseCharacterDeviceFile,
         socket: *Socket,
@@ -73,31 +77,31 @@ pub const File = struct {
 
     pub fn read(self: *File, buffer: []u8) !usize {
         return switch (self.implementation) {
-            .tty => error.NotImplemented,
             .tar => |*tar| tar.read(buffer),
             .ps2_char_file => |*char| if (buffer.len < @sizeOf(Ps2.KeyEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
             .ps2_mouse_char_file => |*char| if (buffer.len < @sizeOf(Ps2Mouse.MouseEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
+            .pty => |*pty| pty.read(buffer),
             .socket => |socket| socket.read(buffer),
         };
     }
 
     pub fn poll(self: *File, events: u16, table: ?*Poll.PollTable) u16 {
         return switch (self.implementation) {
-            .tty => Poll.ERR,
             .tar => events & (Poll.IN | Poll.OUT),
             .ps2_char_file => |*char| char.poll(events, table),
             .ps2_mouse_char_file => |*char| char.poll(events, table),
             .socket => |socket| socket.poll(events, table),
+            .pty => |*pty| pty.poll(events, table),
         };
     }
 
     pub fn write(self: *File, buffer: []const u8) !usize {
         return switch (self.implementation) {
-            .tty => error.NotImplemented,
             .tar => |*tar| tar.write(buffer),
             .ps2_char_file => error.NotImplemented,
             .ps2_mouse_char_file => error.NotImplemented,
             .socket => |socket| socket.write(buffer),
+            .pty => |*pty| pty.write(buffer),
         };
     }
 
@@ -108,18 +112,17 @@ pub const File = struct {
     };
     pub fn seek(self: *File, offset: i32, whence: Whence) !u32 {
         return switch (self.implementation) {
-            .tty => error.NotImplemented,
             .tar => |*tar| tar.seek(offset, whence),
             .ps2_char_file => error.NotImplemented,
             .socket => error.NotImplemented,
             .ps2_mouse_char_file => error.NotImplemented,
+            .pty => error.NotImplemented,
         };
     }
 
-    pub fn close(self: *File, allocator: Allocator) !void {
+    pub fn close(self: *File, allocator: Allocator) void {
         // in future this should not be able to throw
-        try switch (self.implementation) {
-            .tty => error.NotImplemented,
+        switch (self.implementation) {
             .ps2_char_file => |*char| {
                 char.close(allocator);
             },
@@ -132,7 +135,12 @@ pub const File = struct {
             .ps2_mouse_char_file => |*char| {
                 char.close(allocator);
             },
-        };
+            .pty => |*pty| {
+                pty.deinit(allocator);
+                // the actual struct is not heap allocated and so does not need to be freed, it will just be removed from the
+                // arraylist of File descriptors
+            },
+        }
         allocator.destroy(self);
     }
 };
@@ -220,7 +228,6 @@ pub const Vfs = struct {
         return error.NotFound;
     }
 
-
     // TODO opening a file should never create the file, the inode should already exist or it shoudl be found by going through the filesystem
     // we should then just call get descriptor on the inode to get a file descriptor for it, depending on the type of thing it is
     // like if its a character device we should call getDescriptor on the character device, if its a tar file we should call getDescriptor on the tar file, etc
@@ -241,7 +248,13 @@ pub const Vfs = struct {
                         inode.addRef();
                         break :blk f;
                     },
-                    .tty => error.DeviceNotFound,
+                    .pty => |ptyDevice| blk: {
+                        const pty = PtyFile.init(ptyDevice, if (OpenFlags.has(flags, OpenFlags.masterpty)) PtyRole.master else PtyRole.slave);
+                        inode.addRef();
+                        const file = try allocator.create(File);
+                        file.* = .{ .implementation = .{ .pty = pty } };
+                        break :blk file;
+                    },
                     .null => error.DeviceNotFound,
                     .zero => error.DeviceNotFound,
                 };

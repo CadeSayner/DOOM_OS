@@ -16,7 +16,7 @@ pub const OpenFlags = struct {
 
     pub const creat: u32 = 0x0040;
     pub const excl: u32 = 0x0080;
-    pub const noctty: u32 = 0x0100;
+    pub const masterpty: u32 = 0x0100;
     pub const trunc: u32 = 0x0200;
     pub const append: u32 = 0x0400;
     pub const nonblock: u32 = 0x0800;
@@ -50,7 +50,7 @@ pub fn write(regs: *InterruptRegisters) i32 {
         // hack to see stdout
         if (count == 0) return 0;
         const buffer = proc.userBuffer(regs.ecx, count) orelse return -Abi.EFAULT;
-        std.log.info("{s}", .{buffer });
+        std.log.info("{s}", .{buffer});
         return @intCast(count);
     }
     const file = proc.getFile(regs.ebx) orelse return -Abi.EBADF;
@@ -73,7 +73,7 @@ pub fn open(regs: *InterruptRegisters) i32 {
 
     const file = Context.ctx.vfs.open(path, flags, allocator) catch |err| return Abi.errnoOf(err);
     const fd = proc.addFile(file) orelse {
-        file.close(allocator) catch {};
+        file.close(allocator);
         return -Abi.EMFILE;
     };
     return @intCast(fd);
