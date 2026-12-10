@@ -92,6 +92,7 @@ pub const OpenFlags = struct {
     pub const write_only: c_int = 1;
     pub const read_write: c_int = 2;
     pub const non_blocking: c_int = 0x0800;
+    pub const masterpty: c_int = 0x0100;
 };
 
 pub const Whence = enum(c_int) { start = 0, current = 1, end = 2 };

@@ -200,6 +200,7 @@ fn discardQueuedInput(input_fd: os.Fd) !void {
     }
 }
 
+// should probably be in the lib
 fn connectWithRetry() !*Client {
     var attempt: u8 = 0;
     while (attempt < max_connect_attempts) : (attempt += 1) {

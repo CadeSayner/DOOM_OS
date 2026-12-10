@@ -43,6 +43,7 @@ pub fn exit(regs: *InterruptRegisters) noreturn {
 
 /// execve(path: ebx) -> -errno on failure. On success the caller is replaced and this does not return.
 pub fn execve(regs: *InterruptRegisters) i32 {
+    // we need to make sure that fd 0 points to the inherited processes stdout and stdin 
     const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
     var path = proc.userString(regs.ebx, max_path_len) orelse return -Abi.EFAULT;
     while (std.mem.startsWith(u8, path, "./")) path = path[2..];

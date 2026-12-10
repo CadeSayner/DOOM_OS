@@ -56,18 +56,24 @@ pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
                 while (self.ring_buffer.freeSpace() < space_needed) {
                     try self.write_queue.wait();
                 }
-                // copy into the ring buffer and notify readers
                 for (self.discipline_buffer[0..self.line_len]) |c| {
-                    if (self.ring_buffer.push(c)) {
-                        return error.NoFreeSpace;
-                    }
+                    if (!self.ring_buffer.push(c)) return error.NoFreeSpace;
                 }
+                if (!self.ring_buffer.push(item)) return error.NoFreeSpace;
                 self.read_queue.wakeAll();
                 self.line_len = 0;
             } else {
+                if (self.line_len >= capacity - 1) return error.NoFreeSpace;
                 self.discipline_buffer[self.line_len] = item;
                 self.line_len += 1;
             }
+        }
+
+        pub fn pushRaw(self: *Self, item: u8) !void {
+            while (!self.ring_buffer.push(item)) {
+                try self.write_queue.wait();
+            }
+            self.read_queue.wakeAll();
         }
 
         pub fn tryPop(self: *Self) ?u8 {

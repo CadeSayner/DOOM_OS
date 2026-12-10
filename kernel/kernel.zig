@@ -112,7 +112,10 @@ fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
     const pty_inode = try vfs.createInode(Inode.Kind.device, 0, &.{});
     const pty_device = try allocator.create(Pty);
     pty_device.* = try Pty.init(allocator);
+    pty_device.addRef();
     pty_inode.device = Device{ .pty = pty_device};
+
+    _ = try vfs.addInode("dev/pty", pty_inode);
 
     std.log.info("Devices added to VFS", .{});
 }
@@ -130,7 +133,13 @@ fn startInitialProcess() !void {
         return err;
     };
 
+    const terminal = Process.elf32_parse_file("terminal.elf", Context.ctx.allocator) catch |err| {
+        std.log.err("Cannot start {s}: {s}", .{ "terminal.elf", @errorName(err) });
+        return err;
+    };
+
     try Context.ctx.scheduler.addProcess(wm_server);
+    try Context.ctx.scheduler.addProcess(terminal);
     Context.ctx.scheduler.schedule();
 }
 

@@ -64,6 +64,17 @@ const keymap: [256]?KeyChar = blk: {
     table[0x09] = KeyChar{ .normal = '8', .shifted = '*' };
     table[0x0A] = KeyChar{ .normal = '9', .shifted = '(' };
     table[0x0B] = KeyChar{ .normal = '0', .shifted = ')' };
+    table[0x0C] = KeyChar{ .normal = '-', .shifted = '_' };
+    table[0x0D] = KeyChar{ .normal = '=', .shifted = '+' };
+    table[0x1A] = KeyChar{ .normal = '[', .shifted = '{' };
+    table[0x1B] = KeyChar{ .normal = ']', .shifted = '}' };
+    table[0x27] = KeyChar{ .normal = ';', .shifted = ':' };
+    table[0x28] = KeyChar{ .normal = '\'', .shifted = '"' };
+    table[0x29] = KeyChar{ .normal = '`', .shifted = '~' };
+    table[0x2B] = KeyChar{ .normal = '\\', .shifted = '|' };
+    table[0x33] = KeyChar{ .normal = ',', .shifted = '<' };
+    table[0x34] = KeyChar{ .normal = '.', .shifted = '>' };
+    table[0x35] = KeyChar{ .normal = '/', .shifted = '?' };
 
     // whitespace and controls
     table[0x01] = KeyChar{ .normal = 27, .shifted = 27 }; // Escape
@@ -97,7 +108,7 @@ pub fn kbdHandler(regs: *InterruptRegisters) void {
         else => {},
     };
     emit(.{
-        .ascii = if (extended) 0 else scanCodeToAscii(scan_code, false) orelse 0,
+        .ascii = if (extended) 0 else scanCodeToAscii(scan_code, left_shift_pressed or right_shift_pressed) orelse 0,
         .scan_code = scan_code,
         .pressed = @intFromBool(pressed),
         .shift = @intFromBool(left_shift_pressed or right_shift_pressed),

@@ -12,9 +12,11 @@ pub const Pty = struct {
     pub fn init(allocator: std.mem.Allocator) !Pty {
         const input_buff = try allocator.create(LineDisciplineRingBuffer);
         errdefer allocator.destroy(input_buff);
+        input_buff.* = .{};
 
         const output_buff = try allocator.create(LineDisciplineRingBuffer);
         errdefer allocator.destroy(output_buff);
+        output_buff.* = .{};
 
         return .{ .input_buffer = input_buff, .output_buffer = output_buff };
     }
@@ -101,29 +103,18 @@ pub const PtyFile = struct {
     }
 
     pub fn write(self: *PtyFile, buffer: []const u8) !usize {
-        const dest = switch (self.role) {
-            .slave => self.pty.output_buffer,
-            .master => self.pty.input_buffer,
-        };
-
-        var echoing = false;
-        var echoing_buffer: *LineDisciplineRingBuffer = undefined;
-        if (self.role == PtyRole.master) {
-            echoing = true;
-            echoing_buffer = self.pty.output_buffer;
-        }
-
-        var count: u32 = 0;
+        var count: usize = 0;
         while (count < buffer.len) {
-            if (count == 0) {
-                dest.push(buffer[0]) catch |err| {
-                    if (count != 0) return count;
-                    return err;
-                };
-                if (echoing) {
-                    echoing_buffer.push(buffer[0]) catch {};
-                }
-                count += 1;
+            switch (self.role) {
+                .master => {
+                    self.pty.input_buffer.push(buffer[count]) catch |err| return if (count != 0) count else err;
+                    count += 1;
+                    self.pty.output_buffer.pushRaw(buffer[count - 1]) catch return count;
+                },
+                .slave => {
+                    self.pty.output_buffer.pushRaw(buffer[count]) catch |err| return if (count != 0) count else err;
+                    count += 1;
+                },
             }
         }
         return count;
@@ -131,6 +122,7 @@ pub const PtyFile = struct {
 
     pub fn deinit(self: PtyFile, allocator: std.mem.Allocator) void {
         if (self.pty.removeRef() == 0) {
+            self.pty.deinit(allocator);
             allocator.destroy(self.pty);
         }
     }
