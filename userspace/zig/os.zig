@@ -72,6 +72,7 @@ fn errnoError(number: c_int) Error {
         22 => error.InvalidArgument,
         24 => error.TooManyOpenFiles,
         29 => error.InvalidSeek,
+        36 => error.NameTooLong,
         32 => error.BrokenPipe,
         38 => error.NotImplemented,
         88 => error.NotASocket,
@@ -103,6 +104,12 @@ pub const KeyEvent = extern struct {
     pressed: u8,
     shift: u8,
     extended: u8,
+};
+
+pub const Dirent = extern struct {
+    name: [64]u8,
+    name_len: u32,
+    is_dir: bool,
 };
 
 pub const MouseEvent = extern struct {
@@ -153,6 +160,32 @@ pub fn open(path: []const u8, flags: c_int) Error!Fd {
     return fd;
 }
 
+/// Returns the immediate directory entries written into `buffer`.
+pub fn getDents(path: []const u8, buffer: []Dirent) Error![]Dirent {
+    var path_buffer: [256:0]u8 = undefined;
+    if (path.len >= path_buffer.len) return error.NameTooLong;
+    @memcpy(path_buffer[0..path.len], path);
+    path_buffer[path.len] = 0;
+
+    const byte_count = std.math.mul(usize, buffer.len, @sizeOf(Dirent)) catch return error.InvalidArgument;
+    if (byte_count > std.math.maxInt(i32)) return error.InvalidArgument;
+
+    const result = c.syscall(
+        9,
+        @intFromPtr(path_buffer[0..path.len :0].ptr),
+        @intFromPtr(buffer.ptr),
+        @intCast(byte_count),
+    );
+    if (result < 0) {
+        c.errno = -result;
+        return errnoError(c.errno);
+    }
+    const bytes_written: usize = @intCast(result);
+    if (bytes_written > byte_count or bytes_written % @sizeOf(Dirent) != 0)
+        return error.InvalidArgument;
+    return buffer[0 .. bytes_written / @sizeOf(Dirent)];
+}
+
 pub fn read(fd: Fd, buffer: []u8) Error!usize {
     const n = c.read(fd, buffer.ptr, buffer.len);
     if (n < 0) return errnoError(c.errno);
@@ -172,6 +205,35 @@ pub fn write(fd: Fd, bytes: []const u8) Error!usize {
     if (n < 0) return errnoError(c.errno);
     return @intCast(n);
 }
+
+fn writeStdout(bytes: []const u8) std.Io.Writer.Error!void {
+    var written: usize = 0;
+    while (written < bytes.len) {
+        const count = write(1, bytes[written..]) catch return error.WriteFailed;
+        if (count == 0) return error.WriteFailed;
+        written += count;
+    }
+}
+
+fn stdoutDrain(writer: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+    try writeStdout(writer.buffered());
+    writer.end = 0;
+
+    var consumed: usize = 0;
+    for (data[0 .. data.len - 1]) |bytes| {
+        try writeStdout(bytes);
+        consumed += bytes.len;
+    }
+    const last = data[data.len - 1];
+    for (0..splat) |_| try writeStdout(last);
+    consumed += last.len * splat;
+    return consumed;
+}
+
+pub var stdout: std.Io.Writer = .{
+    .vtable = &.{ .drain = stdoutDrain },
+    .buffer = &.{},
+};
 
 pub fn close(fd: Fd) Error!void {
     if (c.close(fd) < 0) return errnoError(c.errno);

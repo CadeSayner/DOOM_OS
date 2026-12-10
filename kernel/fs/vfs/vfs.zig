@@ -265,11 +265,14 @@ pub const Vfs = struct {
         return file;
     }
 
-    pub fn ls(self: *Vfs) void {
+    pub fn ls(self: *Vfs, allocator: std.mem.Allocator) !std.ArrayList([]const u8) {
+        var names: std.ArrayList([]const u8) = .empty;
+        errdefer names.deinit(allocator);
         var dentry = self.dentries;
         while (dentry) |entry| {
-            std.log.info("{s}", .{entry.name});
+            try names.append(allocator, entry.name);
             dentry = entry.next;
         }
+        return names;
     }
 };

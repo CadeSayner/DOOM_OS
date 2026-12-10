@@ -12,12 +12,15 @@ const retry_delay_ms = 100;
 const horizontal_margin: u32 = 16;
 const vertical_margin: u32 = 16;
 const cursor_blink_ms: u32 = 500;
-const prompt = "> ";
-const prompt_columns: u32 = 2;
+const prompt = "";
+const prompt_columns: u32 = 0;
 
 var currentLine: u32 = 0;
 var currentLinePosition: u32 = 0;
 var currentLinePromptWidth: u32 = 0;
+var ansi_state: enum { normal, escape, csi } = .normal;
+var ansi_parameter: u8 = 0;
+var output_color: u32 = Gfx.colors.white;
 
 const character_width: u32 = 8;
 const line_height: u32 = 20;
@@ -110,6 +113,34 @@ pub fn run() !void {
 }
 
 fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
+    switch (ansi_state) {
+        .escape => {
+            ansi_state = if (byte == '[') .csi else .normal;
+            return;
+        },
+        .csi => {
+            if (byte >= '0' and byte <= '9') {
+                ansi_parameter = ansi_parameter * 10 + (byte - '0');
+                return;
+            }
+            if (byte == 'm') {
+                output_color = switch (ansi_parameter) {
+                    0 => Gfx.colors.white,
+                    94 => Gfx.colors.rgbToU32(95, 175, 255),
+                    else => output_color,
+                };
+            }
+            ansi_state = .normal;
+            ansi_parameter = 0;
+            return;
+        },
+        .normal => {},
+    }
+    if (byte == 0x1b) {
+        ansi_state = .escape;
+        return;
+    }
+
     if (byte == '\n') {
         if (currentLine + 1 < terminal_rows) {
             currentLine += 1;
@@ -157,7 +188,7 @@ fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
         @intCast(horizontal_margin + currentLinePosition * character_width),
         @intCast(vertical_margin + currentLine * line_height),
         byte,
-        Gfx.colors.white,
+        output_color,
         Gfx.colors.black,
     );
     currentLinePosition += 1;

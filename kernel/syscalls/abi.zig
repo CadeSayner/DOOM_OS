@@ -4,6 +4,7 @@ pub const open = 2;
 pub const close = 3;
 pub const poll = 7;
 pub const lseek = 8;
+pub const getdents = 9;
 pub const getpid = 20;
 pub const execve = 11;
 pub const get_proc_uptime = 12;
@@ -15,7 +16,7 @@ pub const brk = 45;
 pub const map_buffer = 46;
 pub const kill = 55;
 
-// socket syscalls 
+// socket syscalls
 pub const socket = 50;
 pub const bind = 51;
 pub const listen = 52;
@@ -31,6 +32,7 @@ pub const ENODEV: i32 = 19;
 pub const EISDIR: i32 = 21;
 pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;
+pub const ENAMETOOLONG: i32 = 36;
 pub const ESPIPE: i32 = 29;
 pub const EPIPE: i32 = 32;
 pub const ENOSYS: i32 = 38;
@@ -58,6 +60,7 @@ pub fn errnoOf(err: anyerror) i32 {
         error.Unsupported => ESPIPE,
         error.ReadOnlyFilesystem => EBADF,
         error.OutOfMemory => ENOMEM,
+        error.NameTooLong => ENAMETOOLONG,
 
         // Connection / peer disconnect / state errors
         error.ConnectionClosed, error.BrokenPipe => EPIPE,

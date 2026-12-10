@@ -86,7 +86,6 @@ fn initKernelVfs(allocator: std.mem.Allocator) !*Vfs {
     return vfs;
 }
 
-
 // who the fuck owns the devices?
 // onec the filesystem is proper then the inodes are kind of static in nature and so will always be around or fetched from the dentry cache or whatever
 // then there will be some freeing logic that will ignore devices so this is fine i guess
@@ -123,11 +122,15 @@ fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
 fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
     try TarFs.mountTarFs(initrd, vfs);
     std.log.info("TarFs mounted", .{});
-    vfs.ls();
+    var paths = try vfs.ls(Context.ctx.allocator);
+    defer paths.deinit(Context.ctx.allocator);
+    for (paths.items) |path| {
+        std.log.info("{s}", .{path});
+    }
 }
 
-fn startInitialProcess() !void {
 
+fn startInitialProcess() !void {
     const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator) catch |err| {
         std.log.err("Cannot start {s}: {s}", .{ "wm_server.elf", @errorName(err) });
         return err;

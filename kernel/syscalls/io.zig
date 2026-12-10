@@ -79,6 +79,57 @@ pub fn open(regs: *InterruptRegisters) i32 {
     return @intCast(fd);
 }
 
+pub const Dirent = extern struct {
+    name: [64]u8,
+    name_len: u32,
+    is_dir: bool,
+};
+
+/// getdents(path: ebx, buffer: ecx, byte_count: edx) -> bytes written | -errno
+pub fn getDents(regs: *InterruptRegisters) i32 {
+    const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
+    const path = proc.userString(regs.ebx, max_path_len) orelse return -Abi.EFAULT;
+    const count: usize = @min(regs.edx, max_transfer);
+    if (count == 0) return 0;
+    if (count < @sizeOf(Dirent)) return -Abi.EINVAL;
+    const buffer = proc.userBuffer(regs.ecx, @intCast(count)) orelse return -Abi.EFAULT;
+
+    var pathList = Context.ctx.vfs.ls(Context.ctx.allocator) catch |err| return Abi.errnoOf(err);
+    defer pathList.deinit(Context.ctx.allocator);
+
+    var bytes_written: usize = 0;
+    for (pathList.items) |candidatePath| {
+        const candidate = std.mem.sliceTo(candidatePath, 0);
+        if (std.mem.startsWith(u8, candidate, path)) {
+            const rest = candidate[path.len..];
+            var path_components = std.mem.splitScalar(u8, rest, '/');
+            const directory_entry = path_components.first();
+            const is_directory = std.mem.indexOfScalar(u8, rest, '/') != null;
+            if (directory_entry.len > 64) return -Abi.ENAMETOOLONG;
+            if (directory_entry.len == 0) continue;
+            if (bytes_written + @sizeOf(Dirent) > buffer.len) {
+                if (bytes_written == 0) return -Abi.EINVAL;
+                break;
+            }
+
+            var dirent: Dirent = undefined;
+            const dirent_bytes = std.mem.asBytes(&dirent);
+            @memset(dirent_bytes, 0);
+            @memcpy(dirent.name[0..directory_entry.len], directory_entry);
+            dirent.name_len = @intCast(directory_entry.len);
+            dirent.is_dir = is_directory;
+
+            @memcpy(
+                buffer[bytes_written..][0..@sizeOf(Dirent)],
+                dirent_bytes,
+            );
+            bytes_written += @sizeOf(Dirent);
+        }
+    }
+
+    return @intCast(bytes_written);
+}
+
 /// close(fd: ebx) -> 0 | -errno
 pub fn close(regs: *InterruptRegisters) i32 {
     const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
