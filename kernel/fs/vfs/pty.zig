@@ -6,7 +6,7 @@ const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
 pub const Pty = struct {
     input_buffer: *WaitableRingBuffer(u8, 4096),
     output_buffer: *WaitableRingBuffer(u8, 4096),
-    reference_count: u32,
+    reference_count: u32 = 0,
 
     pub fn init(allocator: std.mem.Allocator) !Pty {
         const input_buff = try allocator.create(WaitableRingBuffer);
@@ -72,6 +72,7 @@ pub const PtyFile = struct {
                 }
             }
         }
+        return count;
     }
 
     pub fn write(self: *PtyFile, buffer: []const u8) void {
@@ -79,6 +80,14 @@ pub const PtyFile = struct {
             .slave => self.pty.output_buffer,
             .master => self.pty.input_buffer,
         };
+
+        var echoing = false;
+        var echoing_buffer: *WaitableRingBuffer = undefined;
+        if (self.role == PtyRole.master) {
+            echoing = true;
+            echoing_buffer = self.pty.output_buffer;
+        }
+
         var count = 0;
         while (count < buffer.len) {
             if (count == 0) {
@@ -86,6 +95,9 @@ pub const PtyFile = struct {
                     if (count != 0) return count;
                     return err;
                 };
+                if (echoing) {
+                    echoing_buffer.push(buffer[0]);
+                }
                 count += 1;
             }
         }

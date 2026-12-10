@@ -27,12 +27,58 @@ pub fn RingBuffer(comptime T: type, comptime capacity: usize) type {
             return true;
         }
 
-        pub fn pop(self: *Self) !T {
-            if (self.isEmpty()) return error.EmptyRingBuffer;
+        pub fn freeSpace(self: *Self) usize {
+            return capacity - self.len;
+        }
+
+        pub fn pop(self: *Self) ?T {
+            if (self.isEmpty()) return null;
             const item = self.buf[self.read_idx];
             self.read_idx = (self.read_idx + 1) % capacity;
             self.len -= 1;
             return item;
+        }
+    };
+}
+
+pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
+    return struct {
+        const Self = @This();
+        discipline_buffer: [capacity]u8 = undefined,
+        line_len: usize = 0,
+        ring_buffer: RingBuffer(u8, capacity) = .{},
+        read_queue: WaitQueue = .{},
+        write_queue: WaitQueue = .{},
+
+        pub fn push(self: *Self, item: u8) !void {
+            if (item == '\n') {
+                const space_needed = self.line_len + 1;
+                while(self.ring_buffer.freeSpace() < space_needed){
+                    try self.write_queue.wait();
+                }
+                // copy into the ring buffer and notify readers
+                for (self.discipline_buffer[0..self.line_len]) |c| {
+                    self.ring_buffer.push(c);
+                }
+                self.read_queue.wakeAll();
+                self.line_len = 0;
+            } else {
+                self.discipline_buffer[self.line_len] = item;
+                self.line_len += 1;
+            }
+        }
+
+        pub fn pop(self: *Self) !?u8 {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            while (true) {
+                if (self.ring_buffer.pop()) |byte| {
+                    self.write_queue.wakeAll();
+                    return byte;
+                } else |_| {
+                    try self.read_queue.wait();
+                }
+            }
         }
     };
 }
