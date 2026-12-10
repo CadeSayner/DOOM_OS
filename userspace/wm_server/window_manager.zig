@@ -40,6 +40,9 @@ const taskbar_apps = [_]TaskbarApp{
 
 const close_button_padding: i32 = 4;
 const close_button_size: i32 = 16;
+const maximise_button_padding: i32 = 4;
+const maximise_button_size: i32 = 16;
+
 const close_icon_bitmap = [_][]const u8{
     "XX.....XX",
     "XX.....XX",
@@ -50,6 +53,18 @@ const close_icon_bitmap = [_][]const u8{
     "..XX.XX..",
     "XX.....XX",
     "XX.....XX",
+};
+
+const maximise_icon_bitmap = [_][]const u8{
+    "XXXXXXXXX",
+    "XX.....XX",
+    "XX.....XX",
+    "XX.....XX",
+    "XX.....XX",
+    "XX.....XX",
+    "XX.....XX",
+    "XX.....XX",
+    "XXXXXXXXX",
 };
 
 const Window = struct {
@@ -98,6 +113,24 @@ const Window = struct {
             .y = self.position.y - titlebar_height,
             .w = @intCast(self.surface.width),
             .h = titlebar_height,
+        };
+    }
+
+    pub fn getMaximiseRect(self: *const Window) Rect {
+        const tb = self.getTitlebarRect();
+        const close = self.getCloseButtonRect();
+        const btn_size = @min(maximise_button_size, @max(tb.h - maximise_button_padding * 2, 0));
+        const x1: i64 = @as(i64, close.x) - maximise_button_padding - btn_size;
+        if (btn_size == 0 or close.w == 0 or x1 < tb.x) {
+            return .{ .x = tb.x, .y = tb.y, .w = 0, .h = 0 };
+        }
+
+        const y1: i64 = @as(i64, tb.y) + @divFloor(@as(i64, tb.h) - btn_size, 2);
+        return .{
+            .x = @intCast(x1),
+            .y = @intCast(y1),
+            .w = btn_size,
+            .h = btn_size,
         };
     }
 
@@ -152,6 +185,22 @@ fn createCloseIconSurface(allocator: std.mem.Allocator) !Surface {
     return surface;
 }
 
+fn createMaximiseIconSurface(allocator: std.mem.Allocator) !Surface {
+    var surface = try Surface.init(allocator, maximise_icon_bitmap[0].len, maximise_icon_bitmap.len, maximise_icon_bitmap[0].len);
+    errdefer surface.deinit(allocator);
+
+    surface.clear(colors.green);
+    for (maximise_icon_bitmap, 0..) |row, y| {
+        for (row, 0..) |pixel, x| {
+            if (pixel == 'X') {
+                surface.putPixel(@intCast(x), @intCast(y), colors.white);
+            }
+        }
+    }
+
+    return surface;
+}
+
 pub const WindowManager = struct {
     windows: std.ArrayList(Window) = .empty,
     dirty_rects: std.ArrayList(Rect) = .empty,
@@ -160,6 +209,7 @@ pub const WindowManager = struct {
     framebuffer_surface: Surface,
     wallpaper_surface: Surface,
     close_icon_surface: Surface,
+    maximise_icon_surface: Surface,
     taskbar_icons: [taskbar_apps.len]Surface,
     wall_paper: Rect,
     mouse_position: Point,
@@ -175,6 +225,9 @@ pub const WindowManager = struct {
         errdefer wallpaper_surface.deinit(os.allocator);
         var close_icon_surface = try createCloseIconSurface(os.allocator);
         errdefer close_icon_surface.deinit(os.allocator);
+        var maximise_icon_surface = try createMaximiseIconSurface(os.allocator);
+        errdefer maximise_icon_surface.deinit(os.allocator);
+
         var taskbar_icons: [taskbar_apps.len]Surface = undefined;
         var loaded_taskbar_icons: usize = 0;
         errdefer {
@@ -197,6 +250,7 @@ pub const WindowManager = struct {
             .framebuffer_surface = framebuffer_surface,
             .wallpaper_surface = wallpaper_surface,
             .close_icon_surface = close_icon_surface,
+            .maximise_icon_surface = maximise_icon_surface,
             .taskbar_icons = taskbar_icons,
             .wall_paper = .{ .x = 0, .y = 0, .w = @intCast(fb_info.width), .h = @intCast(fb_info.height) },
             .mouse_position = .{ .x = @intCast(fb_info.width / 2), .y = @intCast(fb_info.height / 2) },
@@ -213,6 +267,7 @@ pub const WindowManager = struct {
         self.framebuffer_surface.deinit(os.allocator);
         self.wallpaper_surface.deinit(os.allocator);
         self.close_icon_surface.deinit(os.allocator);
+        self.maximise_icon_surface.deinit(os.allocator);
         for (&self.taskbar_icons) |*icon| icon.deinit(os.allocator);
     }
 
@@ -470,33 +525,27 @@ pub const WindowManager = struct {
     }
 
     fn renderTitleBar(self: *WindowManager, window: *Window, damage_rect: Rect) void {
-        const title_bar_rect = window.getTitlebarRect().intersect(damage_rect) orelse return;
+        const title_bar_rect = window.getTitlebarRect();
+        if (title_bar_rect.intersect(damage_rect) == null) return;
         self.main_surface.fillRect(title_bar_rect, titlebar_color);
 
-        const close_button_rect = window.getCloseButtonRect();
-        const visible_close_button = close_button_rect.intersect(damage_rect) orelse return;
-        self.main_surface.fillRect(visible_close_button, colors.red);
-
-        const icon_width: i32 = @intCast(self.close_icon_surface.width);
-        const icon_height: i32 = @intCast(self.close_icon_surface.height);
-        const icon_rect: Rect = .{
-            .x = close_button_rect.x + @divTrunc(close_button_rect.w - icon_width, 2),
-            .y = close_button_rect.y + @divTrunc(close_button_rect.h - icon_height, 2),
-            .w = icon_width,
-            .h = icon_height,
-        };
-        const clipped_icon_rect = icon_rect.intersect(close_button_rect) orelse return;
-        const visible_icon_rect = clipped_icon_rect.intersect(damage_rect) orelse return;
+        const close_button = window.getCloseButtonRect();
+        self.main_surface.fillRect(close_button, colors.red);
         self.main_surface.blit(
-            visible_icon_rect.x,
-            visible_icon_rect.y,
+            close_button.x + @divTrunc(close_button.w - @as(i32, @intCast(self.close_icon_surface.width)), 2),
+            close_button.y + @divTrunc(close_button.h - @as(i32, @intCast(self.close_icon_surface.height)), 2),
             &self.close_icon_surface,
-            .{
-                .x = visible_icon_rect.x - icon_rect.x,
-                .y = visible_icon_rect.y - icon_rect.y,
-                .w = visible_icon_rect.w,
-                .h = visible_icon_rect.h,
-            },
+            null,
+        );
+
+        const maximise_button = window.getMaximiseRect();
+        if (maximise_button.w == 0 or maximise_button.h == 0) return;
+        self.main_surface.fillRect(maximise_button, colors.green);
+        self.main_surface.blit(
+            maximise_button.x + @divTrunc(maximise_button.w - @as(i32, @intCast(self.maximise_icon_surface.width)), 2),
+            maximise_button.y + @divTrunc(maximise_button.h - @as(i32, @intCast(self.maximise_icon_surface.height)), 2),
+            &self.maximise_icon_surface,
+            null,
         );
     }
 

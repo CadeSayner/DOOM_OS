@@ -42,6 +42,9 @@ pub fn CharacterDevice(T: type) type {
             return file;
         }
 
+        // this shit shouldnt be here it should be in the sequence buffer implementation
+        // the sequence buffer should have a wait queue and a way to add waiters and notify them when new data is pushed
+        // but i dont want to do that rn so this is a temporary solution
         pub fn addWaiter(self: *Self, process: *Process) !void {
             try self.waiters.addWaiter(process);
         }

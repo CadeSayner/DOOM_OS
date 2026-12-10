@@ -220,6 +220,10 @@ pub const Vfs = struct {
         return error.NotFound;
     }
 
+
+    // TODO opening a file should never create the file, the inode should already exist or it shoudl be found by going through the filesystem
+    // we should then just call get descriptor on the inode to get a file descriptor for it, depending on the type of thing it is
+    // like if its a character device we should call getDescriptor on the character device, if its a tar file we should call getDescriptor on the tar file, etc
     pub fn open(self: *Vfs, name: []const u8, flags: u32, allocator: std.mem.Allocator) !*File {
         const inode = self.lookup(name) orelse return error.FileNotFound;
         const file = switch (inode.kind) {
