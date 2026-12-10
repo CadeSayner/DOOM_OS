@@ -26,11 +26,14 @@ The directory name becomes `<name>.elf`; use letters, digits, hyphens, and
 underscores. A directory cannot contain both entry files. Zig programs export
 a C-callable `main` returning `c_int`, as in `hello/main.zig`. The startup
 code supplies a placeholder `argv[0]` rather than command-line arguments.
-The taskbar launches Doom, Termy48, and Calculator from separate buttons.
-Taskbar entries are configured in `wm_server/window_manager.zig` with an
-executable name and an icon path. Put icons in `gfxlib/assets/` as 32-bit
-top-down BMPs; the userspace build packages that directory into the initrd.
+The taskbar launches Doom, Termy48, Terminal, and Calculator from separate
+buttons. Taskbar entries are configured in `wm_server/window_manager.zig` with
+an executable name and either an icon path or a generated icon. Put image icons
+in `gfxlib/assets/` as 32-bit top-down BMPs; the userspace build packages that
+directory into the initrd.
 The calculator keypad supports mouse clicks as well as keyboard input.
+Terminal starts `shell.elf` with `execve`; the shell currently reads stdin one
+line at a time and leaves command handling as a stub.
 
 The socket client and server are built into the initrd but are not currently
 started by the kernel. When started together, the client waits for the server,
@@ -113,8 +116,8 @@ The kernel and userspace still need whatever IPC mechanism that transport uses.
 Import `doom_os` and pass `doom_os.allocator` to Zig containers and formatting
 functions. It is a `std.mem.Allocator` backed by this project's `malloc`/`free`,
 including support for over-aligned allocations. Use `doom_os.writeAll(1, bytes)`
-for output; stdout and stderr go to the serial console. C programs can use the
-headers in `libc/include`.
+for output; writes use fd 1 when it has a file, otherwise they go to the serial
+debug console. C programs can use the headers in `libc/include`.
 
 To send `std.log` messages to stdout, configure each Zig program's root file:
 
@@ -132,7 +135,7 @@ pub const std_options: std.Options = .{
 
 The logger includes the level and, for `std.log.scoped`, the scope. It allocates
 each message, reports allocation failures on stdout, and exits if writing
-fails. The current kernel wraps each stdout write in its own info log.
+fails. The kernel wraps each serial-console fallback write in its own info log.
 
 ## Syscalls and sockets
 
@@ -185,9 +188,10 @@ descriptors are ignored; invalid descriptors receive `POLLNVAL`. `POLLERR`,
 entries are supported; larger arrays fail with `EINVAL`.
 
 Regular files are always readable and writable for polling purposes, including
-at EOF (writes still fail on the read-only filesystem). Descriptor 1 is
-writable; descriptor 0 is not currently backed by a file. Keyboard input is
-readable when an event is queued. A listener is readable when a connection is
+at EOF (writes still fail on the read-only filesystem). Child processes started
+by `execve` have the PTY slave on descriptors 0 and 1; input is made available
+to the child a line at a time after Enter. Keyboard input is readable when an
+event is queued. A listener is readable when a connection is
 pending; connected sockets are readable for data or EOF, writable when buffer
 space is available, and report hangup when the peer closes. An unconnected
 socket reports `POLLERR`. `POLLPRI` is defined for compatibility but no current
@@ -218,8 +222,10 @@ and `exit`. These use slices for buffers and addresses, sentinel-terminated
 slices for paths, and error unions for syscalls that can report errors.
 `readFull` has the same partial-EOF and error behavior as `read_full`.
 `writeAll` remains available with its existing `error.WriteFailed` interface.
-The kernel's `execve` currently starts another process and returns; it does not
-replace the caller and ignores `argv` and `envp`.
+The kernel's `execve` starts another process and returns; it does not replace
+the caller and ignores `argv` and `envp`. It opens the PTY slave twice and
+assigns the child's descriptors 0 and 1 to separate handles for that same
+slave, leaving the caller's descriptors unchanged.
 
 ### Framebuffer
 

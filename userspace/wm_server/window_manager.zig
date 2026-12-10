@@ -29,12 +29,13 @@ const taskbar_button_gap: i32 = 8;
 
 const TaskbarApp = struct {
     executable: [:0]const u8,
-    icon_path: []const u8,
+    icon_path: ?[]const u8,
 };
 
 const taskbar_apps = [_]TaskbarApp{
     .{ .executable = "doom.elf", .icon_path = "doom-icon.bmp" },
     .{ .executable = "termy48.elf", .icon_path = "termy48-icon.bmp" },
+    .{ .executable = "terminal.elf", .icon_path = null },
     .{ .executable = "calculator.elf", .icon_path = "calculator-icon.bmp" },
 };
 
@@ -234,9 +235,13 @@ pub const WindowManager = struct {
             for (taskbar_icons[0..loaded_taskbar_icons]) |*icon| icon.deinit(os.allocator);
         }
         for (taskbar_apps, 0..) |app, index| {
-            var icon_image = try Image.load(os.allocator, app.icon_path);
-            defer icon_image.deinit(os.allocator);
-            taskbar_icons[index] = try icon_image.surface(os.allocator);
+            if (app.icon_path) |icon_path| {
+                var icon_image = try Image.load(os.allocator, icon_path);
+                defer icon_image.deinit(os.allocator);
+                taskbar_icons[index] = try icon_image.surface(os.allocator);
+            } else {
+                taskbar_icons[index] = try createTerminalTaskbarIcon(os.allocator);
+            }
             loaded_taskbar_icons += 1;
         }
 
@@ -592,6 +597,23 @@ pub const WindowManager = struct {
                 );
             }
         }
+    }
+
+    fn createTerminalTaskbarIcon(allocator: std.mem.Allocator) !Surface {
+        var surface = try Surface.init(allocator, 32, 32, 32);
+        errdefer surface.deinit(allocator);
+
+        const bezel = colors.rgbToU32(65, 75, 88);
+        const screen = colors.rgbToU32(12, 24, 31);
+        const green = colors.rgbToU32(80, 220, 140);
+        surface.clear(colors.rgbToU32(24, 32, 42));
+        surface.fillRect(.{ .x = 2, .y = 2, .w = 28, .h = 22 }, bezel);
+        surface.fillRect(.{ .x = 4, .y = 4, .w = 24, .h = 18 }, screen);
+        const font = Gfx.Font.init(.terminal8x16);
+        surface.drawText(&font, 7, 5, ">_", green, null);
+        surface.fillRect(.{ .x = 5, .y = 25, .w = 22, .h = 2 }, bezel);
+        surface.fillRect(.{ .x = 2, .y = 28, .w = 28, .h = 2 }, bezel);
+        return surface;
     }
 
     fn sendEvent(comptime T: type, request: T, socket: Socket) !void {

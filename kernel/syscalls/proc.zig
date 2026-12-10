@@ -41,9 +41,8 @@ pub fn exit(regs: *InterruptRegisters) noreturn {
     unreachable;
 }
 
-/// execve(path: ebx) -> -errno on failure. On success the caller is replaced and this does not return.
+/// execve(path: ebx) -> queues a child process with PTY stdin/stdout.
 pub fn execve(regs: *InterruptRegisters) i32 {
-    // we need to make sure that fd 0 points to the inherited processes stdout and stdin 
     const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
     var path = proc.userString(regs.ebx, max_path_len) orelse return -Abi.EFAULT;
     while (std.mem.startsWith(u8, path, "./")) path = path[2..];
@@ -51,9 +50,31 @@ pub fn execve(regs: *InterruptRegisters) i32 {
 
     const new_proc = Process.elf32_parse_file(path, Context.ctx.allocator) catch |err| return Abi.errnoOf(err);
 
-    Context.ctx.scheduler.addProcess(new_proc) catch |err| return Abi.errnoOf(err);
+    const allocator = Context.ctx.allocator;
+    const stdin_file = Context.ctx.vfs.open("dev/pty", 0, allocator) catch |err| {
+        destroyUnscheduledProcess(new_proc);
+        return Abi.errnoOf(err);
+    };
+    const stdout_file = Context.ctx.vfs.open("dev/pty", 0, allocator) catch |err| {
+        stdin_file.close(allocator);
+        destroyUnscheduledProcess(new_proc);
+        return Abi.errnoOf(err);
+    };
+    new_proc.open_files[0] = stdin_file;
+    new_proc.open_files[1] = stdout_file;
+
+    Context.ctx.scheduler.addProcess(new_proc) catch |err| {
+        destroyUnscheduledProcess(new_proc);
+        return Abi.errnoOf(err);
+    };
 
     return 0;
+}
+
+fn destroyUnscheduledProcess(proc: *Process.Process) void {
+    proc.destroy() catch |err| {
+        std.log.err("Failed to clean up process after execve error: {s}", .{@errorName(err)});
+    };
 }
 
 /// get_proc_uptime() -> elapsed 50 ms ticks, as expected by the bundled Doom port.

@@ -133,13 +133,7 @@ fn startInitialProcess() !void {
         return err;
     };
 
-    const terminal = Process.elf32_parse_file("terminal.elf", Context.ctx.allocator) catch |err| {
-        std.log.err("Cannot start {s}: {s}", .{ "terminal.elf", @errorName(err) });
-        return err;
-    };
-
     try Context.ctx.scheduler.addProcess(wm_server);
-    try Context.ctx.scheduler.addProcess(terminal);
     Context.ctx.scheduler.schedule();
 }
 

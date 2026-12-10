@@ -46,8 +46,8 @@ pub fn read(regs: *InterruptRegisters) i32 {
 pub fn write(regs: *InterruptRegisters) i32 {
     const proc = Context.ctx.scheduler.executing_process orelse return -Abi.ESRCH;
     const count = @min(regs.edx, max_transfer);
-    if (regs.ebx == 1) {
-        // hack to see stdout
+    if (regs.ebx == 1 and proc.getFile(1) == null) {
+        // Keep the debug-console fallback for processes without an assigned stdout.
         if (count == 0) return 0;
         const buffer = proc.userBuffer(regs.ecx, count) orelse return -Abi.EFAULT;
         std.log.info("{s}", .{buffer});
