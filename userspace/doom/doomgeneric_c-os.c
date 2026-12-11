@@ -179,6 +179,11 @@ long long __divdi3(long long num, long long den) {
 
 int main(int argc, char **argv)
 {
+    if (close(STD_IN_FILE_NO) < 0)
+        input_error("close stdin", errno);
+    if (close(STD_OUT_FILE_NO) < 0)
+        input_error("close stdout", errno);
+
     doomgeneric_Create(argc, argv);
 
     while (1)
