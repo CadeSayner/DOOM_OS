@@ -17,6 +17,7 @@ pub const brk = 45;
 pub const map_buffer = 46;
 pub const kill = 55;
 pub const waitpid = 56;
+pub const get_system_uptime = 58;
 
 // socket syscalls
 pub const socket = 50;

@@ -27,6 +27,7 @@ const c = struct {
     extern fn connect(fd: c_int, address: [*]const u8, len: usize) c_int;
     extern fn sys_sleep(ms: u32) c_int;
     extern fn sys_get_proc_uptime() u32;
+    extern fn sys_get_system_uptime() u32;
     extern fn getpid() c_int;
     extern fn map_buffer(buffer: [*]u8, length: usize, target_pid: u32) ?[*]u8;
     extern fn map_linear_framebuffer() ?*anyopaque;
@@ -301,6 +302,10 @@ pub fn kill(pid: u32) Error!void {
 
 pub fn processUptime() u32 {
     return c.sys_get_proc_uptime();
+}
+
+pub fn systemUptime() u32 {
+    return c.sys_get_system_uptime();
 }
 
 pub fn getpid() Error!u32 {

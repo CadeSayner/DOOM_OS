@@ -10,6 +10,10 @@ var working_directory: []u8 = "";
 
 export fn main() c_int {
     var line_buffer: [256]u8 = undefined;
+    printNeofetch() catch |err| {
+        std.log.err("System info display failed: {s}", .{@errorName(err)});
+    };
+
     while (true) {
         writePrompt() catch |err| {
             std.log.err("Prompt write failed: {s}", .{@errorName(err)});
@@ -20,7 +24,12 @@ export fn main() c_int {
             return 1;
         } orelse return 0;
         const command = line_buffer[0..line_length];
-        if (std.mem.eql(u8, command, "ls")) {
+        if (std.mem.eql(u8, command, "clear")) {
+            os.stdout.writeAll("\x1b[0m\x1b[2J\x1b[H") catch |err| {
+                std.log.err("Terminal clear failed: {s}", .{@errorName(err)});
+                return 1;
+            };
+        } else if (std.mem.eql(u8, command, "ls")) {
             const entries = os.getDents(working_directory, dirent_buffer[0..]) catch |err| {
                 std.log.err("Directory listing failed: {s}", .{@errorName(err)});
                 continue;
@@ -76,6 +85,27 @@ export fn main() c_int {
             std.log.warn("Unknown command: {s}", .{command});
         }
     }
+}
+
+fn printNeofetch() !void {
+    const info = try os.framebufferInfo();
+    try os.stdout.writeAll(
+        "\x1b[94m" ++
+            " ____   ___   ___  __  __\n" ++
+            "|  _ \\ / _ \\ / _ \\|  \\/  |\n" ++
+            "| | | | | | | | | | |\\/| |\n" ++
+            "| |_| | |_| | |_| | |  | |\n" ++
+            "|____/ \\___/ \\___/|_|  |_|\n" ++
+            "\x1b[0m\n",
+    );
+
+    const details = try std.fmt.allocPrint(
+        os.allocator,
+        "OS: DOOM OS\nKernel: Zig / x86\nShell: DOOM shell\nResolution: {d}x{d}\nUptime: {d}s\n\n",
+        .{ info.width, info.height, os.systemUptime() },
+    );
+    defer os.allocator.free(details);
+    try os.stdout.writeAll(details);
 }
 
 fn runProgram(command: []const u8) os.Error!void {

@@ -165,6 +165,12 @@ pub fn getProcUptime(regs: *InterruptRegisters) i32 {
     return @bitCast(@as(u32, @truncate(Context.ctx.timer.getMillis() -% proc.start_time_ms)));
 }
 
+/// get_system_uptime() -> elapsed seconds since the timer started.
+pub fn getSystemUptime(_: *InterruptRegisters) i32 {
+    const uptime_seconds: u32 = @truncate(Context.ctx.timer.getMillis() / 1000);
+    return @bitCast(uptime_seconds);
+}
+
 /// sleep(ms: ebx): waits with interrupts enabled so the timer keeps ticking.
 pub fn sleep(regs: *InterruptRegisters) i32 {
     const ms: u64 = regs.ebx;

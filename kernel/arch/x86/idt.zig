@@ -128,6 +128,7 @@ const syscall_table: [MAX_SYSCALLS]?SyscallFn = blk: {
     table[Syscall.abi.spawn] = &Syscall.proc.spawn;
     table[Syscall.abi.waitpid] = &Syscall.proc.waitpid;
     table[Syscall.abi.get_proc_uptime] = &Syscall.proc.getProcUptime;
+    table[Syscall.abi.get_system_uptime] = &Syscall.proc.getSystemUptime;
     table[Syscall.abi.sleep] = &Syscall.proc.sleep;
     table[Syscall.abi.exit] = &Syscall.proc.exit;
     table[Syscall.abi.map_fb] = &Syscall.gfx.mapFramebuffer;

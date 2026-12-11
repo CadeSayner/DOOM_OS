@@ -129,6 +129,15 @@ fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
                     94 => Gfx.colors.rgbToU32(95, 175, 255),
                     else => output_color,
                 };
+            } else if (byte == 'J' and ansi_parameter == 2) {
+                surface.clear(Gfx.colors.black);
+                currentLine = 0;
+                currentLinePosition = 0;
+                currentLinePromptWidth = 0;
+            } else if (byte == 'H') {
+                currentLine = 0;
+                currentLinePosition = 0;
+                currentLinePromptWidth = 0;
             }
             ansi_state = .normal;
             ansi_parameter = 0;

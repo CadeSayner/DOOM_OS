@@ -17,6 +17,10 @@ const MouseEvent = os.MouseEvent;
 const titlebar_height: i32 = 24;
 const titlebar_color: u32 = 0x001F242D;
 const titlebar_border_color: u32 = 0x0030363D;
+const bevel_highlight = colors.rgbToU32(205, 220, 237);
+const bevel_light = colors.rgbToU32(117, 145, 174);
+const bevel_shadow = colors.rgbToU32(20, 29, 42);
+const bevel_dark = colors.rgbToU32(62, 77, 95);
 const wallpaper_color: u32 = colors.blue;
 const taskbar_height: i32 = 48;
 const taskbar_color: u32 = 0x0018202A;
@@ -530,12 +534,15 @@ pub const WindowManager = struct {
     }
 
     fn renderTitleBar(self: *WindowManager, window: *Window, damage_rect: Rect) void {
+        const frame = window.getFrameRect();
+        if (frame.intersect(damage_rect) == null) return;
         const title_bar_rect = window.getTitlebarRect();
-        if (title_bar_rect.intersect(damage_rect) == null) return;
         self.main_surface.fillRect(title_bar_rect, titlebar_color);
+        drawBevel(&self.main_surface, frame);
 
         const close_button = window.getCloseButtonRect();
         self.main_surface.fillRect(close_button, colors.red);
+        drawButtonBevel(&self.main_surface, close_button);
         self.main_surface.blit(
             close_button.x + @divTrunc(close_button.w - @as(i32, @intCast(self.close_icon_surface.width)), 2),
             close_button.y + @divTrunc(close_button.h - @as(i32, @intCast(self.close_icon_surface.height)), 2),
@@ -546,12 +553,31 @@ pub const WindowManager = struct {
         const maximise_button = window.getMaximiseRect();
         if (maximise_button.w == 0 or maximise_button.h == 0) return;
         self.main_surface.fillRect(maximise_button, colors.green);
+        drawButtonBevel(&self.main_surface, maximise_button);
         self.main_surface.blit(
             maximise_button.x + @divTrunc(maximise_button.w - @as(i32, @intCast(self.maximise_icon_surface.width)), 2),
             maximise_button.y + @divTrunc(maximise_button.h - @as(i32, @intCast(self.maximise_icon_surface.height)), 2),
             &self.maximise_icon_surface,
             null,
         );
+    }
+
+    fn drawBevel(surface: *Surface, frame: Rect) void {
+        surface.fillRect(.{ .x = frame.x, .y = frame.y, .w = frame.w, .h = 1 }, bevel_highlight);
+        surface.fillRect(.{ .x = frame.x, .y = frame.y, .w = 1, .h = frame.h }, bevel_highlight);
+        surface.fillRect(.{ .x = frame.x + 1, .y = frame.y + 1, .w = frame.w - 2, .h = 1 }, bevel_light);
+        surface.fillRect(.{ .x = frame.x + 1, .y = frame.y + 1, .w = 1, .h = frame.h - 2 }, bevel_light);
+        surface.fillRect(.{ .x = frame.x, .y = frame.y + frame.h - 1, .w = frame.w, .h = 1 }, bevel_shadow);
+        surface.fillRect(.{ .x = frame.x + frame.w - 1, .y = frame.y, .w = 1, .h = frame.h }, bevel_shadow);
+        surface.fillRect(.{ .x = frame.x + 1, .y = frame.y + frame.h - 2, .w = frame.w - 2, .h = 1 }, bevel_dark);
+        surface.fillRect(.{ .x = frame.x + frame.w - 2, .y = frame.y + 1, .w = 1, .h = frame.h - 2 }, bevel_dark);
+    }
+
+    fn drawButtonBevel(surface: *Surface, button: Rect) void {
+        surface.fillRect(.{ .x = button.x, .y = button.y, .w = button.w, .h = 1 }, bevel_highlight);
+        surface.fillRect(.{ .x = button.x, .y = button.y, .w = 1, .h = button.h }, bevel_highlight);
+        surface.fillRect(.{ .x = button.x, .y = button.y + button.h - 1, .w = button.w, .h = 1 }, bevel_shadow);
+        surface.fillRect(.{ .x = button.x + button.w - 1, .y = button.y, .w = 1, .h = button.h }, bevel_shadow);
     }
 
     fn renderTaskbar(self: *WindowManager, damage_rect: Rect) void {

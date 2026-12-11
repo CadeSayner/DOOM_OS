@@ -134,6 +134,10 @@ pub export fn sys_get_proc_uptime() u32 {
     return @bitCast(syscall(12, 0, 0, 0));
 }
 
+pub export fn sys_get_system_uptime() u32 {
+    return @bitCast(syscall(58, 0, 0, 0));
+}
+
 pub export fn sleep(ms: u32) void {
     _ = sys_sleep(ms);
 }
