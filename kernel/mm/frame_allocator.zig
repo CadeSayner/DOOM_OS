@@ -4,7 +4,7 @@ const std = @import("std");
 
 const max_physical_frames = Constants.max_physical_frames;
 const kernel_offset = 0xC0000000;
-const frame_size = Constants.frame_size; // Assuming a frame size of 4KB
+const frame_size = Constants.frame_size; 
 
 pub const FrameAllocator = struct {
     const Self = @This();
