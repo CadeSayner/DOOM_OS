@@ -6,7 +6,7 @@ const Gfx = @import("gfxlib");
 const KeyEvent = os.KeyEvent;
 
 const max_connect_attempts = 5;
-const window_width = 400;
+const window_width = 300;
 const window_height = 400;
 const retry_delay_ms = 100;
 const horizontal_margin: u32 = 16;
@@ -51,7 +51,7 @@ pub fn run() !void {
 
     const pid = try os.getpid();
     try client.sendRequest(Requests.CreateWindow, .{
-        .position = .{ .x = 410, .y = 120 },
+        .position = .{ .x = 8, .y = 120 },
         .pid = pid,
         .size = .{ .width = window_width, .height = window_height },
     });
@@ -145,8 +145,8 @@ fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
         if (currentLine + 1 < terminal_rows) {
             currentLine += 1;
         } else {
-            surface.clear(Gfx.colors.black);
-            currentLine = 0;
+            scrollUp(surface);
+            currentLine = terminal_rows - 1;
         }
         drawPrompt(surface, font);
         return;
@@ -179,8 +179,8 @@ fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
         currentLinePromptWidth = 0;
     }
     if (currentLine >= terminal_rows) {
-        surface.clear(Gfx.colors.black);
-        currentLine = 0;
+        scrollUp(surface);
+        currentLine = terminal_rows - 1;
     }
 
     surface.drawChar(
@@ -192,6 +192,27 @@ fn renderByte(surface: *Gfx.Surface, font: *const Gfx.Font, byte: u8) void {
         Gfx.colors.black,
     );
     currentLinePosition += 1;
+}
+
+fn scrollUp(surface: *Gfx.Surface) void {
+    const stride: usize = surface.stride;
+    const row_pixels = @as(usize, line_height) * stride;
+
+    var row: u32 = 0;
+    while (row + 1 < terminal_rows) : (row += 1) {
+        const destination = @as(usize, vertical_margin + row * line_height) * stride;
+        const source = destination + row_pixels;
+        for (0..row_pixels) |pixel| {
+            surface.pixels[destination + pixel] = surface.pixels[source + pixel];
+        }
+    }
+
+    surface.fillRect(.{
+        .x = 0,
+        .y = @intCast(vertical_margin + (terminal_rows - 1) * line_height),
+        .w = @intCast(surface.width),
+        .h = @intCast(line_height),
+    }, Gfx.colors.black);
 }
 
 fn drawPrompt(surface: *Gfx.Surface, font: *const Gfx.Font) void {

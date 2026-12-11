@@ -8,6 +8,7 @@ pub const Pty = struct {
     input_buffer: *LineDisciplineRingBuffer,
     output_buffer: *LineDisciplineRingBuffer,
     reference_count: u32 = 0,
+    echo_enabled: bool = true,
 
     pub fn init(allocator: std.mem.Allocator) !Pty {
         const input_buff = try allocator.create(LineDisciplineRingBuffer);
@@ -109,7 +110,7 @@ pub const PtyFile = struct {
                 .master => {
                     self.pty.input_buffer.push(buffer[count]) catch |err| return if (count != 0) count else err;
                     count += 1;
-                    self.pty.output_buffer.pushRaw(buffer[count - 1]) catch return count;
+                    if (self.pty.echo_enabled) self.pty.output_buffer.pushRaw(buffer[count - 1]) catch return count;
                 },
                 .slave => {
                     self.pty.output_buffer.pushRaw(buffer[count]) catch |err| return if (count != 0) count else err;
@@ -118,6 +119,14 @@ pub const PtyFile = struct {
             }
         }
         return count;
+    }
+
+    pub fn discardPendingInput(self: *PtyFile) void {
+        if (self.role == .slave) self.pty.input_buffer.discardPendingInput();
+    }
+
+    pub fn setInputEcho(self: *PtyFile, enabled: bool) void {
+        if (self.role == .slave) self.pty.echo_enabled = enabled;
     }
 
     pub fn deinit(self: PtyFile, allocator: std.mem.Allocator) void {

@@ -7,6 +7,7 @@ pub const lseek = 8;
 pub const getdents = 9;
 pub const getpid = 20;
 pub const execve = 11;
+pub const spawn = 57;
 pub const get_proc_uptime = 12;
 pub const sleep = 13;
 pub const exit = 40;
@@ -15,6 +16,7 @@ pub const framebuffer_info = 43;
 pub const brk = 45;
 pub const map_buffer = 46;
 pub const kill = 55;
+pub const waitpid = 56;
 
 // socket syscalls
 pub const socket = 50;

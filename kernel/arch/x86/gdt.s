@@ -19,6 +19,7 @@ gdt_flush:
 
 switch_to_user_mode_process:
     MOV ebx, [esp+4]
+    MOV ecx, [esp+8]
     AND esp, 0xFFFFFFF0 ; align stack to 16 bytes
     CLI
     MOV ax, 0x23
@@ -28,7 +29,7 @@ switch_to_user_mode_process:
     MOV gs, eax
 
     PUSH dword 0x23
-    PUSH dword (0xB0000000 + 8092)
+    PUSH ecx
     PUSHFD
     OR dword [esp], 0x200
     PUSH dword 0x1B

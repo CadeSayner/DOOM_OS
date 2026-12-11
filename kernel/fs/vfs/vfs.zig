@@ -105,6 +105,20 @@ pub const File = struct {
         };
     }
 
+    pub fn discardPendingInput(self: *File) void {
+        switch (self.implementation) {
+            .pty => |*pty| pty.discardPendingInput(),
+            else => {},
+        }
+    }
+
+    pub fn setInputEcho(self: *File, enabled: bool) void {
+        switch (self.implementation) {
+            .pty => |*pty| pty.setInputEcho(enabled),
+            else => {},
+        }
+    }
+
     pub const Whence = enum {
         set,
         cur,

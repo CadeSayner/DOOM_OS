@@ -11,5 +11,7 @@ int getpid(void);
 void sleep(uint32_t ms);
 int sys_sleep(uint32_t ms);
 int execve(const char *path, char *const argv[], char *const envp[]);
+int spawn(const char *path, char *const argv[], char *const envp[]);
+int waitpid(uint32_t pid);
 
 #endif //C_OS_SYS_PROC_H

@@ -131,7 +131,7 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
 
 
 fn startInitialProcess() !void {
-    const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator) catch |err| {
+    const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator, &.{"wm_server.elf"}) catch |err| {
         std.log.err("Cannot start {s}: {s}", .{ "wm_server.elf", @errorName(err) });
         return err;
     };

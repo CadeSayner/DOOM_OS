@@ -18,6 +18,8 @@ const c = struct {
     extern fn poll(fds: [*]PollFd, count: u32, timeout: c_int) c_int;
     extern fn lseek(fd: c_int, offset: i32, whence: c_int) i32;
     extern fn execve(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) c_int;
+    extern fn spawn(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) c_int;
+    extern fn waitpid(pid: u32) c_int;
     extern fn socket() c_int;
     extern fn bind(fd: c_int, address: [*]const u8, len: usize) c_int;
     extern fn listen(fd: c_int) c_int;
@@ -247,6 +249,18 @@ pub fn seek(fd: Fd, offset: i32, whence: Whence) Error!u32 {
 
 pub fn execve(path: [:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) Error!void {
     if (c.execve(path.ptr, argv, envp) < 0) return errnoError(c.errno);
+}
+
+pub fn spawn(path: [:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) Error!u32 {
+    const pid = c.spawn(path.ptr, argv, envp);
+    if (pid < 0) return errnoError(c.errno);
+    return @intCast(pid);
+}
+
+pub fn waitpid(pid: u32) Error!u32 {
+    const exit_code = c.waitpid(pid);
+    if (exit_code < 0) return errnoError(c.errno);
+    return @intCast(exit_code);
 }
 
 pub fn socket() Error!Fd {

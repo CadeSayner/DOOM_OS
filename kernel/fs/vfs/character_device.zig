@@ -33,9 +33,9 @@ pub fn CharacterDevice(T: type) type {
             const file = try allocator.create(File);
             file.* = .{
                 .implementation = if (T == Ps2.KeyEvent)
-                    .{ .ps2_char_file = .{ .char = self, .flags = flags } }
+                    .{ .ps2_char_file = .{ .char = self, .flags = flags, .seq_no = self.sequence_buffer.next_seq } }
                 else if (T == PS2Mouse.MouseEvent)
-                    .{ .ps2_mouse_char_file = .{ .char = self, .flags = flags } }
+                    .{ .ps2_mouse_char_file = .{ .char = self, .flags = flags, .seq_no = self.sequence_buffer.next_seq } }
                 else
                     @compileError("CharacterDevice: no File variant for " ++ @typeName(T)),
             };

@@ -68,8 +68,54 @@ export fn main() c_int {
                 break;
             }
             if (!found) std.log.warn("Directory not found: {s}", .{target});
+        } else if (std.mem.startsWith(u8, command, "./")) {
+            runProgram(command) catch |err| {
+                std.log.err("Program execution failed: {s}", .{@errorName(err)});
+            };
+        } else {
+            std.log.warn("Unknown command: {s}", .{command});
         }
     }
+}
+
+fn runProgram(command: []const u8) os.Error!void {
+    var tokens = std.mem.tokenizeScalar(u8, command, ' ');
+    const executable = tokens.next() orelse return error.InvalidArgument;
+    const program_path: [:0]u8 = std.mem.joinZ(
+        os.allocator,
+        "",
+        &.{ working_directory, executable },
+    ) catch return error.OutOfMemory;
+    defer os.allocator.free(program_path);
+
+    var argv: [129: null]?[*:0]const u8 = [_:null]?[*:0]const u8{null} ** 129;
+    var owned_arguments: [128]?[:0]u8 = [_]?[:0]u8{null} ** 128;
+    defer {
+        for (owned_arguments) |argument| {
+            if (argument) |value| os.allocator.free(value);
+        }
+    }
+
+    argv[0] = program_path;
+    var argument_count: usize = 1;
+    const is_doom = std.mem.eql(u8, executable, "./doom.elf");
+    if (is_doom) {
+        argv[argument_count] = "--from-shell";
+        argument_count += 1;
+    }
+
+    while (tokens.next()) |argument| {
+        if (is_doom and std.mem.eql(u8, argument, "--from-shell")) continue;
+        if (argument_count >= argv.len) return error.InvalidArgument;
+        const owned = os.allocator.dupeZ(u8, argument) catch return error.OutOfMemory;
+        owned_arguments[argument_count - 1] = owned;
+        argv[argument_count] = owned;
+        argument_count += 1;
+    }
+
+    const pid = try os.spawn(program_path, &argv, null);
+    const exit_code = try os.waitpid(pid);
+    if (exit_code != 0) std.log.warn("Program exited with code {d}", .{exit_code});
 }
 
 fn writePrompt() error{WriteFailed}!void {

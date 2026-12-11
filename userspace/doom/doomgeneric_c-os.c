@@ -179,9 +179,23 @@ long long __divdi3(long long num, long long den) {
 
 int main(int argc, char **argv)
 {
+    int launched_from_shell = 0;
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--from-shell") == 0)
+        {
+            launched_from_shell = 1;
+            for (int j = i; j < argc - 1; j++)
+                argv[j] = argv[j + 1];
+            argc--;
+            argv[argc] = NULL;
+            i--;
+        }
+    }
+
     if (close(STD_IN_FILE_NO) < 0)
         input_error("close stdin", errno);
-    if (close(STD_OUT_FILE_NO) < 0)
+    if (!launched_from_shell && close(STD_OUT_FILE_NO) < 0)
         input_error("close stdout", errno);
 
     doomgeneric_Create(argc, argv);

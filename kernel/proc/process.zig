@@ -30,12 +30,15 @@ const user_space_end = Constants.kernel_offset;
 const stack_base_virtual_address = 0xB0000000;
 const stack_pages_above_base = 5;
 const stack_pages_below_base = 59; // the initial user esp sits just above the base
+const initial_user_stack_pointer = stack_base_virtual_address + 8092;
+pub const max_process_arguments = 128;
+pub const max_process_argument_length = 256;
 const frames_per_kernel_stack = 2;
 
 // chore: come and make Constants.frame_size a global constant for page_size it is used everywhere
 const kernel_stack_size = Constants.frame_size * frames_per_kernel_stack;
 
-extern fn switch_to_user_mode_process(e_entry: u32) callconv(.c) void;
+extern fn switch_to_user_mode_process(e_entry: u32, user_esp: u32) callconv(.c) void;
 extern fn load_page_table(page_dir_phys: u32) void;
 extern fn switch_context(old_esp: *u32, new_esp: u32) callconv(.c) void;
 extern fn irq_save() u32;
@@ -130,8 +133,13 @@ pub const PageDirectory = struct {
 
 pub const Process = struct {
     pid: u32,
+    parent_pid: ?u32,
+    waiting_for_pid: ?u32,
+    exit_code: i32,
+    waited: bool,
     next_process: ?*Process,
     entry_point: u32, // wont need this remove it later when the starting point will be defined when it gets schedules or do i still need it?
+    initial_user_esp: u32,
     status: Status,
     page_directory: *PageDirectory, // owns the page directory
     saved_esp: u32,
@@ -165,7 +173,7 @@ pub const Process = struct {
         self.allocator.destroy(self);
     }
 
-    pub fn create(entry_point: u32, start_time_ms: u64, process_file_size: usize, image_end: u32, page_directory: *PageDirectory, allocator: std.mem.Allocator, quantum: u32) !*Process {
+    pub fn create(entry_point: u32, start_time_ms: u64, process_file_size: usize, image_end: u32, initial_user_esp: u32, page_directory: *PageDirectory, allocator: std.mem.Allocator, quantum: u32) !*Process {
         const process = try allocator.create(Process);
 
         const open_fds = [_]?*File{null} ** max_open_files;
@@ -186,8 +194,13 @@ pub const Process = struct {
         const flags = irq_save();
         process.* = .{
             .pid = next_pid,
+            .parent_pid = null,
+            .waiting_for_pid = null,
+            .exit_code = 0,
+            .waited = false,
             .next_process = processes,
             .entry_point = entry_point,
+            .initial_user_esp = initial_user_esp,
             .status = .Ready,
             .kernel_stack_base = base,
             .kernel_stack_top = base + kernel_stack_size,
@@ -230,8 +243,13 @@ pub const Process = struct {
             @intFromPtr(&stack_top);
         return .{
             .pid = 0,
+            .parent_pid = null,
+            .waiting_for_pid = null,
+            .exit_code = 0,
+            .waited = false,
             .next_process = null,
             .entry_point = 0,
+            .initial_user_esp = 0,
             .status = .Running,
             .page_directory = @ptrCast(&initial_page_dir),
             .saved_esp = if (entry_point != null)
@@ -331,7 +349,7 @@ pub const Process = struct {
 pub export fn taskEntry() callconv(.c) noreturn {
     const executing_process = Context.ctx.scheduler.executing_process orelse
         @panic("taskEntry was entered before a process was scheduled!");
-    switch_to_user_mode_process(executing_process.entry_point);
+    switch_to_user_mode_process(executing_process.entry_point, executing_process.initial_user_esp);
     unreachable;
 }
 
@@ -343,6 +361,14 @@ pub fn findProcess(pid: u32) ?*Process {
     var current = processes;
     while (current) |process| : (current = process.next_process) {
         if (process.pid == pid and process.status != .Terminated) return process;
+    }
+    return null;
+}
+
+pub fn findProcessIncludingTerminated(pid: u32) ?*Process {
+    var current = processes;
+    while (current) |process| : (current = process.next_process) {
+        if (process.pid == pid) return process;
     }
     return null;
 }
@@ -360,7 +386,7 @@ pub fn page_fault_handler(faulting_address: u32) i32 {
     @panic("A page fault occured outside of the heap, this cannot be handled by the kernel!");
 }
 
-pub fn elf32_parse_file(file_name: []const u8, allocator: std.mem.Allocator) !*Process {
+pub fn elf32_parse_file(file_name: []const u8, allocator: std.mem.Allocator, arguments: []const []const u8) !*Process {
     const exec_file_inode = Context.ctx.vfs.lookup(file_name) orelse return error.FileNotFound;
     const file_base = @intFromPtr(exec_file_inode.data.ptr);
     const header: *const Elf.Elf32Ehdr = @ptrFromInt(file_base);
@@ -431,5 +457,60 @@ pub fn elf32_parse_file(file_name: []const u8, allocator: std.mem.Allocator) !*P
         try page_directory.addMapping(stack_first_page + @as(u32, @intCast(i)), Constants.virtToPhys(stack_frame) / Constants.frame_size, allocator);
     }
 
-    return try Process.create(header.e_entry, Context.ctx.timer.getMillis(), exec_file_inode.size, image_end, page_directory, allocator, 10);
+    const user_esp = try initializeUserStack(page_directory, arguments);
+    return try Process.create(header.e_entry, Context.ctx.timer.getMillis(), exec_file_inode.size, image_end, user_esp, page_directory, allocator, 10);
+}
+
+fn initializeUserStack(page_directory: *PageDirectory, arguments: []const []const u8) !u32 {
+    if (arguments.len > max_process_arguments) return error.TooManyArguments;
+
+    var stack_pointer: u32 = initial_user_stack_pointer;
+    var argument_pointers: [max_process_arguments]u32 = undefined;
+
+    var index = arguments.len;
+    while (index > 0) {
+        index -= 1;
+        const argument = arguments[index];
+        if (argument.len > max_process_argument_length) return error.ArgumentTooLong;
+        const length: u32 = @intCast(argument.len);
+        stack_pointer -= length + 1;
+        try writeUserMemory(page_directory, stack_pointer, argument);
+        try writeUserMemory(page_directory, stack_pointer + length, &.{0});
+        argument_pointers[index] = stack_pointer;
+    }
+
+    stack_pointer &= ~@as(u32, 3);
+    stack_pointer -= @sizeOf(u32);
+    try writeStackWord(page_directory, stack_pointer, 0);
+
+    index = arguments.len;
+    while (index > 0) {
+        index -= 1;
+        stack_pointer -= @sizeOf(u32);
+        try writeStackWord(page_directory, stack_pointer, argument_pointers[index]);
+    }
+
+    stack_pointer -= @sizeOf(u32);
+    try writeStackWord(page_directory, stack_pointer, @intCast(arguments.len));
+    return stack_pointer;
+}
+
+fn writeStackWord(page_directory: *PageDirectory, address: u32, value: u32) !void {
+    var bytes: [@sizeOf(u32)]u8 = undefined;
+    std.mem.writeInt(u32, &bytes, value, .little);
+    try writeUserMemory(page_directory, address, &bytes);
+}
+
+fn writeUserMemory(page_directory: *PageDirectory, address: u32, bytes: []const u8) !void {
+    var written: usize = 0;
+    while (written < bytes.len) {
+        const current_address = std.math.add(u32, address, @intCast(written)) catch return error.InvalidStackAddress;
+        const frame = page_directory.lookupWritableUser(current_address >> 12) orelse return error.InvalidStackAddress;
+        const page_offset: usize = current_address & 0xFFF;
+        const count = @min(bytes.len - written, Constants.frame_size - page_offset);
+        const physical_address = frame * Constants.frame_size + @as(u32, @intCast(page_offset));
+        const destination: [*]u8 = @ptrFromInt(Constants.physToVirt(physical_address));
+        @memcpy(destination[0..count], bytes[written..][0..count]);
+        written += count;
+    }
 }

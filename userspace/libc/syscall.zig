@@ -48,6 +48,14 @@ pub export fn execve(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, e
     return checked(syscall(11, @intFromPtr(path), @intFromPtr(argv), @intFromPtr(envp)));
 }
 
+pub export fn waitpid(pid: u32) c_int {
+    return checked(syscall(56, pid, 0, 0));
+}
+
+pub export fn spawn(path: [*:0]const u8, argv: ?[*:null]const ?[*:0]const u8, envp: ?[*:null]const ?[*:0]const u8) c_int {
+    return checked(syscall(57, @intFromPtr(path), @intFromPtr(argv), @intFromPtr(envp)));
+}
+
 pub export fn socket() c_int {
     return checked(syscall(50, 0, 0, 0));
 }

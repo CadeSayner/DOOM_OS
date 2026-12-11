@@ -118,6 +118,7 @@ pub fn getDents(regs: *InterruptRegisters) i32 {
             @memcpy(dirent.name[0..directory_entry.len], directory_entry);
             dirent.name_len = @intCast(directory_entry.len);
             dirent.is_dir = is_directory;
+            std.log.info("getdents: {s} (len: {d}, is_dir: {})", .{dirent.name[0..dirent.name_len], dirent.name_len, dirent.is_dir});
 
             @memcpy(
                 buffer[bytes_written..][0..@sizeOf(Dirent)],

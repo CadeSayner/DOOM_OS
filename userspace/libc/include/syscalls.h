@@ -26,5 +26,7 @@ void exit(int code);
 
 #define SYS_EXECVE 11
 #define SYS_GET_PROC_UPTIME 12
+#define SYS_WAITPID 56
+#define SYS_SPAWN 57
 
 

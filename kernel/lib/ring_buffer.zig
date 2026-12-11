@@ -76,6 +76,15 @@ pub fn LineDisciplineRingBuffer(comptime capacity: usize) type {
             self.read_queue.wakeAll();
         }
 
+        pub fn discardPendingInput(self: *Self) void {
+            const flags = irq_save();
+            defer irq_restore(flags);
+            self.line_len = 0;
+            self.ring_buffer.read_idx = self.ring_buffer.write_idx;
+            self.ring_buffer.len = 0;
+            self.write_queue.wakeAll();
+        }
+
         pub fn tryPop(self: *Self) ?u8 {
             const flags = irq_save();
             defer irq_restore(flags);
