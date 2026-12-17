@@ -16,15 +16,23 @@ const PtyRole = @import("pty.zig").PtyRole;
 const Poll = @import("poll.zig");
 const OpenFlags = @import("../../syscalls/io.zig").OpenFlags;
 
+var last_ino: usize = 0;
+
 pub const Inode = struct {
     inode_number: usize,
     kind: Kind,
     size: usize,
+    start_cluster: ?u32,
     data: []const u8,
     device: ?Device = null,
     refs: usize = 0,
     nlinks: usize = 0,
     pub const Kind = enum { file, directory, device };
+
+    pub fn init(kind: Kind, size: usize, start_cluster: ?u32) Inode {
+        last_ino += 1;
+        return .{ .inode_number = last_ino, .kind = kind, .size = size, .start_cluster = start_cluster, .data = &.{} };
+    }
 
     pub fn addLink(self: *Inode) void {
         self.nlinks += 1;
@@ -161,22 +169,12 @@ pub const File = struct {
 
 pub const Vfs = struct {
     allocator: Allocator,
-    root: *Inode,
     dentries: ?*Dentry = null,
     next_inode_number: usize = 1,
 
     pub fn init(allocator: Allocator) !Vfs {
-        const root = try allocator.create(Inode);
-        root.* = .{
-            .inode_number = 0,
-            .kind = Inode.Kind.directory,
-            .size = 0,
-            .data = &.{},
-            .device = null,
-        };
         return .{
             .allocator = allocator,
-            .root = root,
         };
     }
 
@@ -197,6 +195,7 @@ pub const Vfs = struct {
     pub fn createInode(self: *Vfs, kind: Inode.Kind, size: usize, data: []const u8) !*Inode {
         const inode = try self.allocator.create(Inode);
         inode.* = .{
+            .start_cluster = null,
             .inode_number = self.next_inode_number,
             .kind = kind,
             .size = size,
