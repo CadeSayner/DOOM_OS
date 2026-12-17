@@ -38,6 +38,7 @@ pub fn build(b: *std.Build) void {
 
     // ── run / debug / clean ────────────────────────────────────────────
     const build_root = b.build_root.path orelse ".";
+    const disk_image = b.pathJoin(&.{ build_root, "drive.img" });
     const iso_files = b.addWriteFiles();
     _ = iso_files.addCopyFile(exe.getEmittedBin(), "boot/kernel");
     _ = iso_files.addCopyFile(initrd, "boot/init_rd.tar");
@@ -50,10 +51,19 @@ pub fn build(b: *std.Build) void {
     iso_step.dependOn(&make_iso.step);
     make_iso.step.dependOn(b.getInstallStep());
 
+    const ensure_disk = b.addSystemCommand(&.{
+        "sh",
+        "-c",
+        "test -e \"$1\" || qemu-img create -f raw \"$1\" 64M",
+        "ensure-disk",
+        disk_image,
+    });
+
     const use_kvm = b.option(bool, "kvm", "Use KVM acceleration for QEMU") orelse canAccessKvm(b);
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
     run_qemu.addArg("-cdrom");
     run_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
+    run_qemu.addArgs(&.{ "-drive", b.fmt("file={s},format=raw,if=ide,index=0", .{disk_image}) });
     if (use_kvm) run_qemu.addArgs(&.{ "-accel", "kvm", "-cpu", "host" });
     run_qemu.addArgs(&[_][]const u8{
         "-m",       "896M",
@@ -62,6 +72,7 @@ pub fn build(b: *std.Build) void {
         "-display", "gtk,show-cursor=off",
         "-monitor", "telnet:127.0.0.1:5555,server,nowait",
     });
+    run_qemu.step.dependOn(&ensure_disk.step);
     run_qemu.step.dependOn(&make_iso.step);
 
     const run_step = b.step("run", "Build kernel, make ISO, boot in QEMU");
@@ -70,6 +81,7 @@ pub fn build(b: *std.Build) void {
     const debug_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
     debug_qemu.addArg("-cdrom");
     debug_qemu.addArg(b.pathJoin(&[_][]const u8{ build_root, "DOOMOS.iso" }));
+    debug_qemu.addArgs(&.{ "-drive", b.fmt("file={s},format=raw,if=ide,index=0", .{disk_image}) });
     debug_qemu.addArgs(&[_][]const u8{
         "-m",         "896M",
         "-boot",      "d",
@@ -77,6 +89,7 @@ pub fn build(b: *std.Build) void {
         "-no-reboot", "-no-shutdown",
         "-s",         "-S",
     });
+    debug_qemu.step.dependOn(&ensure_disk.step);
     debug_qemu.step.dependOn(&make_iso.step);
 
     const debug_step = b.step("debug", "Build kernel, make ISO, boot in QEMU paused for GDB");
