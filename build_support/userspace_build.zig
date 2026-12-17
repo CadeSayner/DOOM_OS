@@ -127,21 +127,15 @@ pub fn build(b: *std.Build, user_target: std.Build.ResolvedTarget) std.Build.Laz
     const wad = b.addSystemCommand(&.{ "tar", "-xOf" });
     wad.addFileArg(b.path("DOOMOS/boot/init_rd.tar"));
     wad.addArg("doom1.wad");
-    const initrd_files = b.addWriteFiles();
-    _ = initrd_files.addCopyFile(wad.captureStdOut(.{}), "doom1.wad");
-    _ = initrd_files.addCopyDirectory(b.path("userspace/gfxlib/assets"), "", .{});
-    const make_initrd = b.addSystemCommand(&.{ "tar", "--transform=s,^\\./,,", "-cf" });
-    const initrd = make_initrd.addOutputFileArg("init_rd.tar");
-    make_initrd.addArg("-C");
-    make_initrd.addDirectoryArg(initrd_files.getDirectory());
+    const filesystem_files = b.addWriteFiles();
+    _ = filesystem_files.addCopyFile(wad.captureStdOut(.{}), "doom1.wad");
+    _ = filesystem_files.addCopyDirectory(b.path("userspace/gfxlib/assets"), "", .{});
     for (programs.items) |entry| {
-        _ = initrd_files.addCopyFile(entry.exe.getEmittedBin(), entry.filename);
+        _ = filesystem_files.addCopyFile(entry.exe.getEmittedBin(), entry.filename);
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(entry.exe.getEmittedBin(), .bin, entry.filename).step);
     }
-    make_initrd.addArg(".");
-    b.getInstallStep().dependOn(&b.addInstallFileWithDir(initrd, .bin, "init_rd.tar").step);
 
-    return initrd;
+    return filesystem_files.getDirectory();
 }
 
 fn hasSource(sources: []const u8, path: []const u8) bool {

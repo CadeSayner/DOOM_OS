@@ -2,11 +2,13 @@
 
 Run `zig build` from the repository root. The root `build.zig` coordinates
 `kernel_build.zig` and `userspace_build.zig`; the latter builds the static Zig
-libc, Doom, user programs, and an initrd. Executables, `kernel.bin`, and the
-generated `init_rd.tar` go in `zig-out/bin/`, and `libdoomc.a` goes in
-`zig-out/lib/`. The initrd contains the programs, the existing `doom1.wad`,
-and the contents of `userspace/gfxlib/assets/` at its root, preserving
-subdirectories. The original boot tar is not modified.
+libc, Doom, user programs, and the files staged for OBESE64. Executables and
+`kernel.bin` go in `zig-out/bin/`, and `libdoomc.a` goes in `zig-out/lib/`.
+The OBESE64 image contains the programs, the existing `doom1.wad`, and the
+contents of `userspace/gfxlib/assets/` in its root. `zig build mkdrive`
+recreates `drive.img` from those files and overwrites the existing image;
+normal `run` and `debug` builds preserve it. The original boot tar is not
+modified.
 
 The build produces `doom.elf`, `doom-left.elf`, and `doom-right.elf`, but no
 longer builds the 21 grid variants. Existing files in `zig-out` are not
@@ -18,7 +20,7 @@ build accepts `-Dprogram`, but the current startup code does not use it.
 `zig build iso` creates `DOOMOS.iso`; `zig build run` builds it and starts
 QEMU, and `zig build debug` starts QEMU paused for GDB.
 Both QEMU commands provide 896 MiB of RAM. The frame allocator uses only
-GRUB-reported usable RAM after the initrd, below the kernel's 960 MiB direct
+GRUB-reported usable RAM after the kernel image, below the kernel's 960 MiB direct
 mapping limit; it still panics if it runs out of frames.
 
 To add a program, create `userspace/<name>/main.zig` or `main.c` and rebuild.
@@ -30,28 +32,28 @@ The taskbar launches Doom, Termy48, Terminal, and Calculator from separate
 buttons. Taskbar entries are configured in `wm_server/window_manager.zig` with
 an executable name and either an icon path or a generated icon. Put image icons
 in `gfxlib/assets/` as 32-bit top-down BMPs; the userspace build packages that
-directory into the initrd.
+directory into the OBESE64 disk image.
 The calculator keypad supports mouse clicks as well as keyboard input.
 Terminal starts `shell.elf` with `execve`; the shell currently reads stdin one
 line at a time and leaves command handling as a stub.
 
-The socket client and server are built into the initrd but are not currently
-started by the kernel. When started together, the client waits for the server,
-sends a message and closes its connection; the server reads until EOF.
+The socket client and server are built into the OBESE64 disk image but are not
+currently started by the kernel. When started together, the client waits for the
+server, sends a message and closes its connection; the server reads until EOF.
 
 ## Graphics library
 
 The build produces `zig-out/lib/libgfxlib.a` and makes the
 module available as `@import("gfxlib")` to Zig user programs and the
 window-manager client. The module can import `doom_os`; it has no C API.
-The initrd includes `font8x8.bin`, a 1,024-byte raw bitmap font (128 ASCII
-glyphs, eight rows per glyph, most-significant bit first). It is converted
+The OBESE64 disk image includes `font8x8.bin`, a 1,024-byte raw bitmap font
+(128 ASCII glyphs, eight rows per glyph, most-significant bit first). It is converted
 from Daniel Hepper's public-domain
 [font8x8_basic](https://github.com/dhepper/font8x8), based on the public-domain
 IBM VGA font.
 
-The initrd also includes `terminal8x16.bin`, a 2,048-byte font containing
-printable ASCII glyphs and blank control slots. It is an 8×16 ASCII subset
+The OBESE64 disk image also includes `terminal8x16.bin`, a 2,048-byte font
+containing printable ASCII glyphs and blank control slots. It is an 8×16 ASCII subset
 converted from [Terminus Font](https://terminus-font.sourceforge.net/) 4.49,
 copyright Dimitar Toshkov Zhekov, under the SIL Open Font License 1.1.
 The accompanying `terminal-font.OFL.txt` contains the copyright and license.
@@ -86,7 +88,7 @@ module as `@import("wm_client")`; C user programs automatically link the
 archive. The client can import `doom_os` and, when present, `wm_proto`.
 Header files in the two `include` directories are made available to user
 programs and installed in `zig-out/include/`. Create `wm_server/main.zig` and
-the normal program discovery adds `wm_server.elf` to the initrd.
+the normal program discovery adds `wm_server.elf` to the OBESE64 disk image.
 
 For example, a client function can be declared `pub export fn` in Zig and
 declared with a matching prototype in a C header. A Zig consumer can import
@@ -270,7 +272,7 @@ automatically work on this kernel. User programs are built in ReleaseFast
 without SIMD. The libc is a small C-OS-compatible subset, not a complete ISO C
 library: its formatter supports `%s`, `%c`, `%d`, `%i`, `%u`, `%x`, `%X`,
 `%p`, and `%%`, with basic width and precision; unsupported formats fail.
-The initrd filesystem is read-only. Exiting a process returns control to the
+The OBESE64 filesystem is read-only. Exiting a process returns control to the
 kernel; some process resources, including user frames and page tables, are
 not yet reclaimed.
 

@@ -387,11 +387,25 @@ pub fn page_fault_handler(faulting_address: u32) i32 {
 }
 
 pub fn elf32_parse_file(file_name: []const u8, allocator: std.mem.Allocator, arguments: []const []const u8) !*Process {
-    const exec_file_inode = Context.ctx.vfs.lookup(file_name) orelse return error.FileNotFound;
-    const file_base = @intFromPtr(exec_file_inode.data.ptr);
-    const header: *const Elf.Elf32Ehdr = @ptrFromInt(file_base);
+    const exec_file_inode = try Context.ctx.vfs.obese_fs.lookupPath(file_name, allocator);
+    if (exec_file_inode.kind != .file) return error.InvalidElf;
 
-    if (exec_file_inode.data.len < @sizeOf(Elf.Elf32Ehdr) or !std.mem.eql(u8, header.e_ident[0..4], "\x7fELF") or header.e_ident[4] != 1) {
+    const file = try Context.ctx.vfs.open(file_name, OpenFlags.rdonly, allocator);
+    defer file.close(allocator);
+    const file_data = try allocator.alignedAlloc(u8, .of(Elf.Elf32Phdr), exec_file_inode.size);
+    defer allocator.free(file_data);
+
+    var file_offset: usize = 0;
+    while (file_offset < file_data.len) {
+        const count = try file.read(file_data[file_offset..]);
+        if (count == 0) return error.TruncatedElf;
+        file_offset += count;
+    }
+
+    if (file_data.len < @sizeOf(Elf.Elf32Ehdr)) return error.InvalidElf;
+    const file_base = @intFromPtr(file_data.ptr);
+    const header: *const Elf.Elf32Ehdr = @ptrCast(file_data.ptr);
+    if (!std.mem.eql(u8, header.e_ident[0..4], "\x7fELF") or header.e_ident[4] != 1) {
         return error.InvalidElf;
     }
 

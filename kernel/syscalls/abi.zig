@@ -32,6 +32,7 @@ pub const EBADF: i32 = 9;
 pub const ENOMEM: i32 = 12;
 pub const EFAULT: i32 = 14;
 pub const ENODEV: i32 = 19;
+pub const ENOTDIR: i32 = 20;
 pub const EISDIR: i32 = 21;
 pub const EINVAL: i32 = 22;
 pub const EMFILE: i32 = 24;
@@ -56,6 +57,7 @@ pub const std_out_file_no = 1;
 pub fn errnoOf(err: anyerror) i32 {
     return -switch (err) {
         error.FileNotFound => ENOENT,
+        error.NotADirectory => ENOTDIR,
         error.IsDirectory => EISDIR,
         error.BadFileDescriptor => EBADF,
         error.InvalidSeek => EINVAL,

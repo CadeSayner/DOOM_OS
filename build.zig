@@ -2,7 +2,7 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
-    const program = b.option([]const u8, "program", "Initrd executable to start (default: doom.elf)") orelse "doom.elf";
+    const program = b.option([]const u8, "program", "Executable name for kernel build options (default: doom.elf)") orelse "doom.elf";
 
     // 32-bit freestanding x86, no libc/OS — the Zig equivalent of `-m32`
     // plus a bare-metal target.
@@ -34,14 +34,13 @@ pub fn build(b: *std.Build) void {
         .abi = .none,
         .cpu_features_sub = disabled,
     });
-    const initrd = @import("build_support/userspace_build.zig").build(b, user_target);
+    const filesystem_files = @import("build_support/userspace_build.zig").build(b, user_target);
 
     // ── run / debug / clean ────────────────────────────────────────────
     const build_root = b.build_root.path orelse ".";
     const disk_image = b.pathJoin(&.{ build_root, "drive.img" });
     const iso_files = b.addWriteFiles();
     _ = iso_files.addCopyFile(exe.getEmittedBin(), "boot/kernel");
-    _ = iso_files.addCopyFile(initrd, "boot/init_rd.tar");
     _ = iso_files.addCopyFile(b.path("DOOMOS/boot/grub/grub.cfg"), "boot/grub/grub.cfg");
     const make_iso = b.addSystemCommand(&[_][]const u8{"grub-mkrescue"});
     make_iso.addArg("-o");
@@ -51,16 +50,23 @@ pub fn build(b: *std.Build) void {
     iso_step.dependOn(&make_iso.step);
     make_iso.step.dependOn(b.getInstallStep());
 
+    const mkfs_script = b.path("kernel/fs/obese64fs/mkfs.py");
+    const create_disk = b.addSystemCommand(&.{"python3"});
+    create_disk.addFileArg(mkfs_script);
+    create_disk.addDirectoryArg(filesystem_files);
+    create_disk.addArg(disk_image);
+    const mkdrive_step = b.step("mkdrive", "Recreate drive.img from current userland files (overwrites it)");
+    mkdrive_step.dependOn(&create_disk.step);
+
     const ensure_disk = b.addSystemCommand(&.{
         "sh",
         "-c",
         "test -e \"$1\" || python3 \"$2\" \"$3\" \"$1\"",
         "ensure-disk",
         disk_image,
-        b.pathJoin(&.{ build_root, "kernel/fs/obese64fs/mkfs.py" }),
-        b.getInstallPath(.bin, ""),
     });
-    ensure_disk.step.dependOn(b.getInstallStep());
+    ensure_disk.addFileArg(mkfs_script);
+    ensure_disk.addDirectoryArg(filesystem_files);
 
     const use_kvm = b.option(bool, "kvm", "Use KVM acceleration for QEMU") orelse canAccessKvm(b);
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});

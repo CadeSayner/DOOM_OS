@@ -1,7 +1,8 @@
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;
-const TarFile = @import("../tarfs/tarfs.zig").TarFile;
+const ObeseFile = @import("../obese64fs/obese_file.zig").ObeseFile;
+const Obese64Fs = @import("../obese64fs/obese.zig").Obese64Fs;
 const Ps2 = @import("../../drivers/ps2.zig");
 const CharacterDevice = @import("character_device.zig");
 const Ps2CharacterDevice = CharacterDevice.CharacterDevice(Ps2.KeyEvent);
@@ -22,16 +23,15 @@ pub const Inode = struct {
     inode_number: usize,
     kind: Kind,
     size: usize,
-    start_cluster: ?u32,
-    data: []const u8,
+    start_cluster: ?u64,
     device: ?Device = null,
     refs: usize = 0,
     nlinks: usize = 0,
     pub const Kind = enum { file, directory, device };
 
-    pub fn init(kind: Kind, size: usize, start_cluster: ?u32) Inode {
+    pub fn init(kind: Kind, size: usize, start_cluster: ?u64) Inode {
         last_ino += 1;
-        return .{ .inode_number = last_ino, .kind = kind, .size = size, .start_cluster = start_cluster, .data = &.{} };
+        return .{ .inode_number = last_ino, .kind = kind, .size = size, .start_cluster = start_cluster };
     }
 
     pub fn addLink(self: *Inode) void {
@@ -76,7 +76,7 @@ pub const File = struct {
     implementation: Implementation,
 
     pub const Implementation = union(enum) {
-        tar: TarFile,
+        obese_file: ObeseFile,
         pty: PtyFile,
         ps2_char_file: Ps2CharacterDeviceFile,
         ps2_mouse_char_file: Ps2MouseCharacterDeviceFile,
@@ -85,7 +85,7 @@ pub const File = struct {
 
     pub fn read(self: *File, buffer: []u8) !usize {
         return switch (self.implementation) {
-            .tar => |*tar| tar.read(buffer),
+            .obese_file => |*file| file.read(buffer),
             .ps2_char_file => |*char| if (buffer.len < @sizeOf(Ps2.KeyEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
             .ps2_mouse_char_file => |*char| if (buffer.len < @sizeOf(Ps2Mouse.MouseEvent)) error.BadBufferAddress else char.read(@ptrCast(buffer)),
             .pty => |*pty| pty.read(buffer),
@@ -95,7 +95,7 @@ pub const File = struct {
 
     pub fn poll(self: *File, events: u16, table: ?*Poll.PollTable) u16 {
         return switch (self.implementation) {
-            .tar => events & (Poll.IN | Poll.OUT),
+            .obese_file => events & (Poll.IN | Poll.OUT),
             .ps2_char_file => |*char| char.poll(events, table),
             .ps2_mouse_char_file => |*char| char.poll(events, table),
             .socket => |socket| socket.poll(events, table),
@@ -105,7 +105,7 @@ pub const File = struct {
 
     pub fn write(self: *File, buffer: []const u8) !usize {
         return switch (self.implementation) {
-            .tar => |*tar| tar.write(buffer),
+            .obese_file => |*file| file.write(buffer),
             .ps2_char_file => error.NotImplemented,
             .ps2_mouse_char_file => error.NotImplemented,
             .socket => |socket| socket.write(buffer),
@@ -134,7 +134,7 @@ pub const File = struct {
     };
     pub fn seek(self: *File, offset: i32, whence: Whence) !u32 {
         return switch (self.implementation) {
-            .tar => |*tar| tar.seek(offset, whence),
+            .obese_file => |*file| file.seek(offset, whence),
             .ps2_char_file => error.NotImplemented,
             .socket => error.NotImplemented,
             .ps2_mouse_char_file => error.NotImplemented,
@@ -148,8 +148,8 @@ pub const File = struct {
             .ps2_char_file => |*char| {
                 char.close(allocator);
             },
-            .tar => |*tar| {
-                tar.close(allocator);
+            .obese_file => |*file| {
+                file.close(allocator);
             },
             .socket => |socket| {
                 socket.close(allocator);
@@ -169,12 +169,13 @@ pub const File = struct {
 
 pub const Vfs = struct {
     allocator: Allocator,
+    obese_fs: Obese64Fs,
     dentries: ?*Dentry = null,
-    next_inode_number: usize = 1,
 
     pub fn init(allocator: Allocator) !Vfs {
         return .{
             .allocator = allocator,
+            .obese_fs = try Obese64Fs.init(allocator),
         };
     }
 
@@ -192,22 +193,9 @@ pub const Vfs = struct {
     }
 
     // create an inode in the vfs
-    pub fn createInode(self: *Vfs, kind: Inode.Kind, size: usize, data: []const u8) !*Inode {
+    pub fn createInode(self: *Vfs, kind: Inode.Kind, size: usize, start_cluster: ?u64) !*Inode {
         const inode = try self.allocator.create(Inode);
-        inode.* = .{
-            .start_cluster = null,
-            .inode_number = self.next_inode_number,
-            .kind = kind,
-            .size = size,
-            .data = data,
-        };
-        self.next_inode_number += 1;
-        return inode;
-    }
-
-    pub fn addEntry(self: *Vfs, name: []const u8, kind: Inode.Kind, data: []const u8, size: usize) !*Inode {
-        const inode = try self.createInode(kind, size, data);
-        _ = try self.addInode(name, inode);
+        inode.* = Inode.init(kind, size, start_cluster);
         return inode;
     }
 
@@ -229,8 +217,6 @@ pub const Vfs = struct {
         while (link.*) |entry| {
             if (std.mem.eql(u8, entry.name, name)) {
                 link.* = entry.next;
-                // self.allocator.free(entry.inode.data);
-                // self.allocator.destroy(entry.inode);
                 self.allocator.free(entry.name);
                 self.allocator.destroy(entry);
                 entry.inode.removeLink();
@@ -241,14 +227,9 @@ pub const Vfs = struct {
         return error.NotFound;
     }
 
-    // TODO opening a file should never create the file, the inode should already exist or it shoudl be found by going through the filesystem
-    // we should then just call get descriptor on the inode to get a file descriptor for it, depending on the type of thing it is
-    // like if its a character device we should call getDescriptor on the character device, if its a tar file we should call getDescriptor on the tar file, etc
     pub fn open(self: *Vfs, name: []const u8, flags: u32, allocator: std.mem.Allocator) !*File {
-        const inode = self.lookup(name) orelse return error.FileNotFound;
-        const file = switch (inode.kind) {
-            .file => try TarFile.init(inode).getDescriptor(allocator),
-            .device => {
+        if (self.lookup(name)) |inode| {
+            if (inode.kind == .device) {
                 const device = inode.device orelse return error.DeviceNotFound;
                 return switch (device) {
                     .ps2_event_char => |ps2_device| blk: {
@@ -271,11 +252,15 @@ pub const Vfs = struct {
                     .null => error.DeviceNotFound,
                     .zero => error.DeviceNotFound,
                 };
-            },
-            .directory => return error.IsDirectory,
+            }
+        }
+
+        const inode = try self.obese_fs.lookupPath(name, allocator);
+        return switch (inode.kind) {
+            .file => try ObeseFile.getDescriptor(&self.obese_fs, inode, allocator),
+            .directory => error.IsDirectory,
+            .device => error.DeviceNotFound,
         };
-        inode.addRef();
-        return file;
     }
 
     pub fn ls(self: *Vfs, allocator: std.mem.Allocator) !std.ArrayList([]const u8) {
