@@ -15,6 +15,7 @@ const TarFs = @import("fs/tarfs/tarfs.zig");
 const Process = @import("proc/process.zig");
 const Context = @import("context.zig");
 const Timer = @import("drivers/timer.zig").Timer;
+const AtaPio = @import("drivers/ata_pio.zig");
 const BuildOptions = @import("build_options");
 const Ps2 = @import("drivers/ps2.zig");
 const Ps2Mouse = @import("drivers/ps2_mouse.zig");
@@ -37,6 +38,13 @@ export fn kmain(magic: u32, multiboot_info: *Grub.MultibootInfo) callconv(.c) vo
 
     Idt.init();
     std.log.info("IDT initialized", .{});
+
+    var disk_sector: [512]u8 = undefined;
+    if (AtaPio.readSector(0, &disk_sector)) |_| {
+        std.log.info("ATA PIO primary-master LBA 0 read successfully", .{});
+    } else |err| {
+        std.log.err("ATA PIO read failed: {s}", .{@errorName(err)});
+    }
 
     Ps2Mouse.init() catch |err| {
         std.log.err("PS/2 mouse initialization failed: {s}", .{@errorName(err)});
@@ -112,7 +120,7 @@ fn initDevices(allocator: std.mem.Allocator, vfs: *Vfs) !void {
     const pty_device = try allocator.create(Pty);
     pty_device.* = try Pty.init(allocator);
     pty_device.addRef();
-    pty_inode.device = Device{ .pty = pty_device};
+    pty_inode.device = Device{ .pty = pty_device };
 
     _ = try vfs.addInode("dev/pty", pty_inode);
 
@@ -128,7 +136,6 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
         std.log.info("{s}", .{path});
     }
 }
-
 
 fn startInitialProcess() !void {
     const wm_server = Process.elf32_parse_file("wm_server.elf", Context.ctx.allocator, &.{"wm_server.elf"}) catch |err| {

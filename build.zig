@@ -54,10 +54,13 @@ pub fn build(b: *std.Build) void {
     const ensure_disk = b.addSystemCommand(&.{
         "sh",
         "-c",
-        "test -e \"$1\" || qemu-img create -f raw \"$1\" 64M",
+        "test -e \"$1\" || python3 \"$2\" \"$3\" \"$1\"",
         "ensure-disk",
         disk_image,
+        b.pathJoin(&.{ build_root, "kernel/fs/obese64fs/mkfs.py" }),
+        b.getInstallPath(.bin, ""),
     });
+    ensure_disk.step.dependOn(b.getInstallStep());
 
     const use_kvm = b.option(bool, "kvm", "Use KVM acceleration for QEMU") orelse canAccessKvm(b);
     const run_qemu = b.addSystemCommand(&[_][]const u8{"qemu-system-i386"});
