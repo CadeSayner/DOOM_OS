@@ -42,11 +42,6 @@ pub const TopDownBmp32 = struct {
         const bpp = std.mem.readInt(u16, hdr[0x1C..][0..2], .little);
         const compression = std.mem.readInt(u32, hdr[0x1E..][0..4], .little);
 
-        std.log.info(
-            "bmp header: pixel_offset={d} dib_size={d} raw_width={d} raw_height={d} bpp={d} compression={d}",
-            .{ pixel_offset, dib_size, raw_width, raw_height, bpp, compression },
-        );
-
         if (dib_size < 40 or raw_width <= 0 or raw_height >= 0 or bpp != 32 or compression != 0) {
             return error.UnsupportedBmpFormat;
         }

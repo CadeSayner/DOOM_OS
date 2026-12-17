@@ -20,6 +20,7 @@ const BuildOptions = @import("build_options");
 const Ps2 = @import("drivers/ps2.zig");
 const Ps2Mouse = @import("drivers/ps2_mouse.zig");
 const Pty = @import("fs/vfs/pty.zig").Pty;
+const Obese = @import("fs/obese64fs/obese.zig").Obese64Fs;
 
 pub const std_options: std.Options = .{
     .log_level = .debug,
@@ -135,6 +136,9 @@ fn mountFilesystem(initrd: *Grub.Module, vfs: *Vfs) !void {
     for (paths.items) |path| {
         std.log.info("{s}", .{path});
     }
+
+    std.log.info("Gonna try and mount the OBESE FS", .{});
+    _ = try Obese.init(Context.ctx.allocator);
 }
 
 fn startInitialProcess() !void {

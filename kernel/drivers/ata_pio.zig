@@ -1,6 +1,6 @@
 const Port = @import("port.zig");
 
-const sector_size = 512;
+pub const sector_size = 512;
 const max_sectors_per_request: usize = 255;
 const lba28_limit: u32 = 0x1000_0000;
 const max_poll_attempts: usize = 1_000_000;
